@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Six skins for the console and the reading view (neon, sunset, terminal, midnight, amber, paper), with a picker next to the clock. The choice is remembered in the browser; `?skin=<name>` shows one without saving it.
+
+### Changed
+
+- Text is sharper: the full-screen scanline overlay, the glow behind text, and the background blur are gone. Secondary text has more contrast.
+
 ## [0.1.0] - 2026-12-03
 
 First public release.

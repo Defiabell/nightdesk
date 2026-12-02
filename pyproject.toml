@@ -37,7 +37,7 @@ packages = ["nightdesk"]
 version = { attr = "nightdesk.__version__" }
 
 [tool.setuptools.package-data]
-nightdesk = ["web/*.html", "web/*.js", "web/vendor/*.js"]
+nightdesk = ["web/*.html", "web/*.js", "web/*.css", "web/vendor/*.js"]
 
 [tool.ruff]
 line-length = 130

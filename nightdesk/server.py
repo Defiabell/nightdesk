@@ -7,10 +7,11 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
-STATIC = {"/static/read.js": "read.js", "/static/marked.min.js": os.path.join("vendor", "marked.min.js")}
+STATIC = {"/static/read.js": "read.js", "/static/skin.js": "skin.js", "/static/skins.css": "skins.css",
+          "/static/marked.min.js": os.path.join("vendor", "marked.min.js")}
 LOOPBACK = ("127.0.0.1", "localhost")
 # The reading view shows text written by agents that read the open web: no inline or foreign scripts, ever.
-CSP = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'none'")
 MAX_BODY = 20000
 
@@ -56,7 +57,8 @@ def make_handler(store, pipe, cfg):
             if url.path.startswith("/read/"):
                 return self.send(200, asset("read.html"), "text/html; charset=utf-8", csp=True)
             if url.path in STATIC:
-                return self.send(200, asset(STATIC[url.path]), "text/javascript; charset=utf-8")
+                kind = "text/css" if url.path.endswith(".css") else "text/javascript"
+                return self.send(200, asset(STATIC[url.path]), kind + "; charset=utf-8")
             if url.path == "/favicon.ico":
                 return self.send(204, b"")
             if url.path == "/api/events":

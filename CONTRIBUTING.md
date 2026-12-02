@@ -22,7 +22,9 @@ The tests drive the real pipeline against `tests/fake_claude.py`, which accepts 
 - Write tests around ways the thing can break: a malformed reply, a killed process, a hostile request. A test that cannot fail is not worth having.
 - `tests/test_pipeline.py::ToolBoundary` and `tests/test_pathguard.py` check the command line of every agent call and the read boundary against the safety model. If your change makes them fail, the change is probably wrong, not the test.
 
-To work on the console without a backend, open `http://127.0.0.1:8791/?mock`. `?mock=60` plays sixty times faster, and `&scenario=empty|single|many` picks a data set.
+To work on the console without a backend, open `http://127.0.0.1:8791/?mock`. `?mock=60` plays sixty times faster, `&scenario=empty|single|many` picks a data set, and `&skin=paper` shows a skin without saving it.
+
+A skin is a block of colour tokens in `nightdesk/web/skins.css` plus one line in `skin.js`. Pages use the tokens only, never a literal colour; a test checks that every skin defines every token.
 
 ## What will not be merged
 
@@ -48,7 +50,7 @@ nightdesk/
   store.py      append-only event log
   server.py     local HTTP server for the console
   text.py       length counting and parsing helpers
-  web/          console (index.html), reading view (read.html, read.js)
+  web/          console (index.html), reading view (read.html, read.js), skins (skins.css, skin.js)
 tests/
   fake_claude.py   stand-in for the claude CLI
 ```

@@ -1,0 +1,84 @@
+/* Skins for the console and the reading view. A skin is a set of colour tokens; any element carrying
+   data-skin gets them, which is how the picker previews a skin on its own menu row. */
+
+/* 霓虹 neon (default) */
+:root,[data-skin=neon]{
+  color-scheme:dark;
+  --bg:#04030c; --surface:#060714; --surface-hi:#0c0e24; --well:#03040e; --scrim:#04040c;
+  --ink:#ffffff; --shade:#000000; --bright:#ffffff;
+  --text:#e6f1ff; --dim:#a3afcd; --faint:#7280a6; --ghost:#232a45;
+  --neon:#00e5ff; --neon-hi:#8df6ff;
+  --ok:#2bffb0; --hot:#ff2a6d; --hot-hi:#ff8fb4; --hot-deep:#c2185b; --on-deep:#ffffff;
+  --warn:#ffe600; --warn-hi:#fff38a; --violet:#b967ff; --violet-hi:#c6a2ff;
+  --on-accent:#0a0a00;
+}
+/* 落日 sunset */
+[data-skin=sunset]{
+  color-scheme:dark;
+  --bg:#12061f; --surface:#1a0a2c; --surface-hi:#27113f; --well:#0c0416; --scrim:#0f0519;
+  --ink:#ffffff; --shade:#000000; --bright:#ffffff;
+  --text:#ffeef8; --dim:#cdb2d6; --faint:#967aa6; --ghost:#3a2152;
+  --neon:#ffa23d; --neon-hi:#ffd29a;
+  --ok:#3dffd0; --hot:#ff3d81; --hot-hi:#ff9cc0; --hot-deep:#c21f5c; --on-deep:#ffffff;
+  --warn:#fff06a; --warn-hi:#fff7ae; --violet:#a66bff; --violet-hi:#cdb0ff;
+  --on-accent:#1a0a00;
+}
+/* 终端 terminal */
+[data-skin=terminal]{
+  color-scheme:dark;
+  --bg:#000000; --surface:#040905; --surface-hi:#0a140c; --well:#000000; --scrim:#000000;
+  --ink:#7dffa0; --shade:#000000; --bright:#eafff0;
+  --text:#c9f7d4; --dim:#8fcaa0; --faint:#5f9a72; --ghost:#1b3323;
+  --neon:#39ff7a; --neon-hi:#a8ffc2;
+  --ok:#c8ff4d; --hot:#ff5757; --hot-hi:#ff9d9d; --hot-deep:#b3261e; --on-deep:#ffffff;
+  --warn:#ffb000; --warn-hi:#ffd166; --violet:#5ce1e6; --violet-hi:#a4f1f4;
+  --on-accent:#001a08;
+  --sans:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",monospace;
+}
+/* 午夜 midnight */
+[data-skin=midnight]{
+  color-scheme:dark;
+  --bg:#0b0f19; --surface:#121826; --surface-hi:#1a2233; --well:#080b13; --scrim:#080b13;
+  --ink:#ffffff; --shade:#000000; --bright:#ffffff;
+  --text:#e5e9f0; --dim:#a7b0c2; --faint:#76809a; --ghost:#2a3244;
+  --neon:#6ea8fe; --neon-hi:#b3d1ff;
+  --ok:#4ade80; --hot:#fb7185; --hot-hi:#fda4b0; --hot-deep:#be123c; --on-deep:#ffffff;
+  --warn:#fbbf24; --warn-hi:#fcd77a; --violet:#a78bfa; --violet-hi:#cdbdfc;
+  --on-accent:#0b0f19;
+}
+/* 暖灯 amber */
+[data-skin=amber]{
+  color-scheme:dark;
+  --bg:#08070a; --surface:#100e12; --surface-hi:#19161b; --well:#050406; --scrim:#060507;
+  --ink:#ffffff; --shade:#000000; --bright:#fff8ec;
+  --text:#ece8e0; --dim:#aaa69e; --faint:#7b776f; --ghost:#2d2a30;
+  --neon:#ffad3b; --neon-hi:#ffd58a;
+  --ok:#8fe3b4; --hot:#ff5d47; --hot-hi:#ffa192; --hot-deep:#b8321f; --on-deep:#ffffff;
+  --warn:#f0dc82; --warn-hi:#f7ebb5; --violet:#c4a1ff; --violet-hi:#ddc8ff;
+  --on-accent:#1a1206;
+}
+/* 白昼 paper */
+[data-skin=paper]{
+  color-scheme:light;
+  --bg:#f3f0e8; --surface:#fffdf8; --surface-hi:#ffffff; --well:#ebe7dd; --scrim:#f3f0e8;
+  --ink:#1c1a17; --shade:#5c5546; --bright:#12110f;
+  --text:#27241f; --dim:#5d584f; --faint:#878074; --ghost:#d3cdc0;
+  --neon:#0b62c4; --neon-hi:#084a94;
+  --ok:#0b7f47; --hot:#cf2f48; --hot-hi:#a3233a; --hot-deep:#b0203a; --on-deep:#ffffff;
+  --warn:#a86d00; --warn-hi:#7f5200; --violet:#7446cf; --violet-hi:#5733a6;
+  --on-accent:#ffffff;
+}
+
+/* derived from the tokens above */
+:root{
+  --panel:color-mix(in srgb,var(--surface) 96%,transparent);
+  --line:color-mix(in srgb,var(--ink) 8%,transparent);
+  --line2:color-mix(in srgb,var(--ink) 15%,transparent);
+  --neon-lo:color-mix(in srgb,var(--neon) 11%,transparent);
+  --ok-lo:color-mix(in srgb,var(--ok) 10%,transparent);
+  --hot-lo:color-mix(in srgb,var(--hot) 12%,transparent);
+}
+:root[data-skin=paper]{
+  --line:color-mix(in srgb,var(--ink) 13%,transparent);
+  --line2:color-mix(in srgb,var(--ink) 24%,transparent);
+}

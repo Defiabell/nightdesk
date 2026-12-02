@@ -48,6 +48,10 @@ Deliverables land in `nightdesk-out/<date>/`. The event log lives in `.nightdesk
 
 With the server running, http://127.0.0.1:8791/?mock plays sample events built into the page. It calls no model and touches no real task.
 
+The console comes in six skins: three with the neon look (neon, sunset, terminal) and three quieter ones (midnight, amber, paper). Pick one from the button next to the clock; the reading view follows.
+
+![The six skins](docs/skins.png)
+
 Running from a checkout works too, with no install step and no dependencies:
 
 ```bash

@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import re
 import threading
 import urllib.parse
 
@@ -107,6 +108,28 @@ class Server(LineCase):
         self.assertIn("script-src 'self'", csp)
         self.assertIn("frame-ancestors 'none'", csp)
         self.assertNotIn("unsafe-inline'; script", csp)
+
+    def test_every_skin_the_picker_offers_is_served_and_complete(self):
+        res, js = self.request("GET", "/static/skin.js")
+        self.assertTrue(res.getheader("Content-Type").startswith("text/javascript"))
+        res, css = self.request("GET", "/static/skins.css")
+        self.assertTrue(res.getheader("Content-Type").startswith("text/css"), "a stylesheet served as script is dropped under nosniff")
+        skins = re.findall(r"\{id: '(\w+)'", js)
+        self.assertGreater(len(skins), 3)
+        tokens = {}
+        for names, body in re.findall(r"([^{}]+)\{([^{}]*--bg:[^{}]*)\}", css):
+            for skin in re.findall(r"\[data-skin=(\w+)\]", names):
+                tokens[skin] = set(re.findall(r"(--[\w-]+):", body)) - {"--sans"}
+        self.assertEqual(sorted(tokens), sorted(skins), "the picker and the stylesheet must list the same skins")
+        for skin in skins:
+            self.assertEqual(tokens[skin], tokens["neon"], f"{skin} is missing colours the pages use")
+        for page in ("/", "/read/x.md"):
+            _, html = self.request("GET", page)
+            self.assertIn("/static/skins.css", html)
+            self.assertIn("/static/skin.js", html)
+            used = set(re.findall(r"var\((--[\w-]+)\)", html)) - set(re.findall(r"(--[\w-]+):", html))
+            defined = tokens["neon"] | set(re.findall(r"(--[\w-]+):", css))
+            self.assertEqual(used - defined, set(), f"{page} uses colours no skin defines")
 
     def test_files_outside_the_output_directory_are_not_served(self):
         secret = os.path.join(self.tmp, "secret.txt")
