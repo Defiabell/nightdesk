@@ -51,7 +51,7 @@ class ToolBoundary(LineCase):
         calls = self.calls()
         self.check_all(calls)
         self.assertEqual({c["role"]: tools(c) for c in calls},
-                         {"guard": set(), "scout": WEB, "writer": set(), "judge": WEB})
+                         {"guard": set(), "scout": WEB, "checker": {"WebFetch"}, "writer": set(), "judge": set()})
         self.assertFalse(any(c["cwd"].startswith(self.cfg.workspace) for c in calls))
 
     def test_local_task_reads_files_and_has_no_way_out(self):
@@ -69,7 +69,11 @@ class ToolBoundary(LineCase):
         self.assertEqual(tools(by_role["scout"]), WEB)
         self.assertFalse(by_role["scout"]["cwd"].startswith(self.cfg.workspace))
         self.assertEqual(tools(by_role["writer"]), FILES)
-        self.assertIn("调研笔记：事实一", by_role["writer"]["prompt"], "what the scout found is handed over as text")
+        self.assertFalse(by_role["checker"]["cwd"].startswith(self.cfg.workspace))
+        self.assertEqual(tools(by_role["judge"]), FILES)
+        self.assertIn("[c1] 事实一", by_role["writer"]["prompt"], "what the scout found is handed over as text")
+        self.assertNotIn("https://", by_role["writer"]["prompt"],
+                         "an agent that reads private files gets the words of a source, not an address to send things to")
 
     def test_prompt_travels_on_stdin_not_argv(self):
         self.run_task("一个带 --flag 的任务")
@@ -82,34 +86,95 @@ class Line(LineCase):
     def test_draft_below_the_line_is_sent_back_with_notes_and_gaps(self):
         task, done = self.run_task("调研一个问题")
         self.assertEqual(done["status"], "passed")
-        self.assertEqual([e["score"] for e in self.events("score")], [70, 95])
-        self.assertEqual(done["score"], 95)
+        self.assertEqual([e["score"] for e in self.events("score")], [75, 100])
+        self.assertEqual(done["score"], 100)
         self.assertEqual(done["answer"], "修订版答案。")
         roles = [c["role"] for c in self.calls()]
-        self.assertEqual(roles, ["guard", "scout", "writer", "judge", "scout", "writer", "judge"])
-        revise = self.calls()[5]["prompt"]
+        self.assertEqual(roles, ["guard", "scout", "checker", "writer", "judge", "scout", "checker", "writer", "judge"])
+        revise = self.calls()[7]["prompt"]
         self.assertIn("出处不够", revise, "the writer must see what the judge objected to")
-        self.assertIn("补查到的资料", revise, "the second round of research must reach the writer")
-        self.assertIn("调研笔记：事实一", revise, "the first round of research must not be lost")
+        self.assertIn("[c3] 补查到的资料", revise, "the second round of research must reach the writer")
+        self.assertIn("[c1] 事实一", revise, "the first round of research must not be lost")
+        self.assertNotIn("事实一", self.calls()[6]["prompt"], "a card is checked once, not again every round")
         with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
             text = f.read()
         self.assertIn("修订版答案", text)
-        self.assertIn("70 → 95", text)
+        self.assertIn("75 → 100", text)
         self.assertNotIn("没解决的审稿意见", text)
-        self.assertAlmostEqual(done["cost"], 0.07)
+        self.assertAlmostEqual(done["cost"], 0.09)
+
+    def test_deliverable_links_each_point_to_the_sentence_it_rests_on(self):
+        task, done = self.run_task("调研一个问题")
+        with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("- 第一条结论 [c1](https://example.com/a)", text, "a card number becomes a link to its source")
+        self.assertIn('原文：「fact one, "verbatim"」', text, "the reader can check the sentence without opening the page")
+        self.assertNotIn("事实二", text, "cards nobody cited are not listed")
+        self.assertIn("> 要点 1 条，1 条的出处核对过。", text.split("## 答案")[0], "how far to trust it comes before the answer")
+        self.assertEqual([(e["total"], e["supported"]) for e in self.events("cards")], [(2, 2), (3, 3)])
+
+    def test_card_the_page_does_not_support_never_reaches_the_writer(self):
+        task, done = self.run_task("调研一个问题 [unbacked]")
+        writer = [c for c in self.calls() if c["role"] == "writer"]
+        self.assertTrue(all("事实一" not in c["prompt"] for c in writer), "an unsupported claim is dropped before writing")
+        self.assertTrue(all(e["parts"]["evidence"] == 0 for e in self.events("score")),
+                        "citing a card that failed the check earns nothing, whatever the judge said")
+        self.assertEqual(done["status"], "below")
+        with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("example.com/a", text, "no link to a page that does not say it")
+        self.assertIn("1 条没撑住", text)
+        self.assertEqual(self.events("cards")[0]["unsupported"], 1)
+
+    def test_card_the_checker_skipped_counts_as_unconfirmed(self):
+        self.run_task("调研一个问题 [skipped]")
+        self.assertEqual(self.events("cards")[0]["unknown"], 1, "no verdict is not a pass")
+        writer = next(c for c in self.calls() if c["role"] == "writer")
+        cards, loose = writer["prompt"].split("</证据卡>")
+        self.assertNotIn("事实一", cards)
+        self.assertIn("事实一[skipped]（出处没能核实）", loose, "the writer may mention it only as unconfirmed")
+
+    def test_link_the_writer_made_up_is_removed_and_earns_nothing(self):
+        task, done = self.run_task("调研一个问题 [nolink]")
+        self.assertTrue(all(e["parts"]["evidence"] == 0 for e in self.events("score")))
+        with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("elsewhere.example", text, "only addresses the checker opened may appear in a deliverable")
+        self.assertIn("- 第一条结论 出处", text)
+
+    def test_no_more_research_when_only_the_wording_fell_short(self):
+        task, done = self.run_task("调研一个问题 [wordy]")
+        self.assertEqual([e["score"] for e in self.events("score")], [80, 100])
+        self.assertEqual(self.events("score")[0]["gaps"], [], "the board must not promise a lookup that will not happen")
+        self.assertEqual([c["role"] for c in self.calls()], ["guard", "scout", "checker", "writer", "judge", "writer", "judge"],
+                         "a draft that reads badly needs an editor, not another search")
+
+    def test_notes_on_a_passing_draft_still_reach_the_reader(self):
+        task, done = self.run_task("调研一个问题 [picky]")
+        self.assertEqual(done["status"], "passed")
+        with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("过线后没再改", text)
+        self.assertIn("答案：没给具体钟点", text, "a perfect score with a note against it is not a clean bill")
+        self.assertNotIn("没解决的审稿意见", text)
+
+    def test_local_draft_keeps_its_own_links(self):
+        task, done = self.run_task("整理本地文档 [local] [nolink]")
+        with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
+            self.assertIn("elsewhere.example", f.read(), "a task with no web research has no cards to hold links to")
 
     def test_out_of_rounds_ships_the_best_draft_marked_as_needing_review(self):
         task, done = self.run_task("调研一个问题 [climb]")
         self.assertEqual(done["status"], "below")
-        self.assertEqual([e["score"] for e in self.events("score")], [70, 75, 80])
-        self.assertEqual(done["score"], 80, "the best draft ships, not the first")
+        self.assertEqual([e["score"] for e in self.events("score")], [25, 35, 45])
+        self.assertEqual(done["score"], 45, "the best draft ships, not the first")
         with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
             self.assertIn("没解决的审稿意见", f.read())
 
     def test_score_that_stops_rising_ends_the_task_early(self):
         self.cfg.rounds = 5
         task, done = self.run_task("调研一个问题 [never]")
-        self.assertEqual([e["score"] for e in self.events("score")], [70, 70], "a third round would be paid for and change nothing")
+        self.assertEqual([e["score"] for e in self.events("score")], [75, 75], "a third round would be paid for and change nothing")
         self.assertEqual(done["status"], "below")
         self.assertIn("提前交稿", done["reason"])
         with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
@@ -120,7 +185,20 @@ class Line(LineCase):
         scores = self.events("score")
         self.assertTrue(all(s["parts"]["clarity"] == 0 for s in scores))
         self.assertTrue(all(str(LIMIT) in s["issues"][0]["problem"] for s in scores))
-        self.assertEqual(done["status"], "below", "a judge's 95 must not carry an unreadable draft over the line")
+        self.assertEqual(done["status"], "below", "a judge's approval must not carry an unreadable draft over the line")
+
+    def test_overlong_draft_is_trimmed_before_the_judge_is_paid_to_notice(self):
+        task, done = self.run_task("调研一个问题 [longonce]")
+        self.assertEqual([e["score"] for e in self.events("score")], [75, 100], "no round is lost to length alone")
+        calls = self.calls()
+        self.assertEqual([c["role"] for c in calls][:6], ["guard", "scout", "checker", "writer", "writer", "judge"])
+        trim = calls[4]
+        self.assertIn(f"上限 {LIMIT}", trim["prompt"])
+        self.assertNotIn("很长很长", calls[5]["prompt"], "the judge reads the trimmed draft")
+        _, local = self.run_task("写点什么 [local] [longonce]")
+        trims = [c for c in self.calls()[len(calls):] if c["role"] == "writer" and "<交付物>" in c["prompt"]]
+        self.assertEqual({(len(tools(c)), c["cwd"].startswith(self.cfg.workspace)) for c in trims}, {(0, False)},
+                         "trimming is editing: it needs no file access, so it gets none")
 
     def test_rejected_task_stops_at_the_guard(self):
         task, done = self.run_task("把公告发到频道 [reject]")
@@ -151,18 +229,47 @@ class Line(LineCase):
 
 
 class Grade(LineCase):
+    DRAFT = "# 题\n\n## 答案\n是。\n\n## 要点\n- 甲 [c1]\n- 乙 [c2]\n- 丙\n- 丁 [c9]\n\n## 附录\n无\n"
+    CARDS = [{"id": "c1"}, {"id": "c2"}]
+
+    def grade(self, g, kind="research", draft=None, criteria=("一", "二")):
+        return pipeline.Pipeline.grade(g, draft or self.DRAFT, kind, list(criteria), self.CARDS)
+
+    def test_score_is_worked_out_from_yes_and_no_answers(self):
+        yes = {"criteria_met": [{"met": True}, {"met": True}], "clarity": {"answer_first": True, "no_filler": True},
+               "points": [{"n": n, "backed": True} for n in (1, 2, 3, 4)]}
+        score, parts, issues, gaps, met, points = self.grade(yes)
+        self.assertEqual(points, [True, True, False, False], "no card number, or a card that was never confirmed, is not evidence")
+        self.assertEqual(parts, {"criteria": 50, "evidence": 15, "clarity": 20})
+        self.assertEqual([x["where"] for x in issues], ["要点第 3 条", "要点第 4 条"], "the writer is told which points to fix")
+        self.assertIn("c9", issues[1]["problem"])
+        yes["points"][0] = {"n": 1, "backed": False, "note": "卡片说的是去年"}
+        score, parts, issues, *_ = self.grade(yes)
+        self.assertEqual(parts["evidence"], 8, "a card that exists but says something else is not evidence either")
+        self.assertEqual(issues[0]["problem"], "卡片说的是去年")
+        self.assertEqual(self.grade(yes, kind="both")[1]["evidence"], 15, "with local files in play a point may rest on a file path")
+
     def test_malformed_judge_reply_cannot_crash_or_inflate_the_score(self):
-        score, parts, issues, gaps, met = pipeline.Pipeline.grade(
-            {"parts": {"criteria": 999, "evidence": "很多", "clarity": -5}, "issues": ["不是对象", {"where": "a"}],
-             "gaps": None, "criteria_met": "不是数组"}, 10, "research")
-        self.assertEqual(parts, {"criteria": 50, "evidence": 0, "clarity": 0})
-        self.assertEqual(score, 50)
-        self.assertEqual(issues, [{"where": "a", "problem": "", "fix": ""}])
-        self.assertEqual((gaps, met), ([], []))
-        self.assertEqual(pipeline.Pipeline.grade({"parts": "满分"}, 10, "research")[0], 0)
+        score, parts, issues, gaps, met, points = self.grade(
+            {"parts": {"criteria": 50, "evidence": 30, "clarity": 20}, "criteria_met": "不是数组", "points": ["x", {"n": "一"}],
+             "clarity": "很好", "issues": ["不是对象", {"where": "a"}], "gaps": "再查查"})
+        self.assertEqual((score, parts), (0, {"criteria": 0, "evidence": 0, "clarity": 0}), "the judge does not get to name a score")
+        self.assertEqual([m["met"] for m in met], [False, False])
+        self.assertIn({"where": "a", "problem": "", "fix": ""}, issues)
+        self.assertEqual(gaps, [])
+        self.assertEqual(self.grade({"criteria_met": [{"met": "yes"}, {"met": 1}], "clarity": {"answer_first": "true"}})[0], 0,
+                         "only a plain true counts as yes")
+        self.assertEqual(self.grade({}, draft="没有任何结构的一段话")[0], 0)
+
+    def test_checklist_is_the_guards_not_whatever_the_judge_lists(self):
+        g = {"criteria_met": [{"item": "自己加的", "met": True}, {"met": True}, {"met": True}, {"met": True}]}
+        score, parts, _, _, met, _ = self.grade(g, criteria=("一", "二", "三", "四", "五"))
+        self.assertEqual([m["item"] for m in met], ["一", "二", "三", "四", "五"])
+        self.assertEqual(parts["criteria"], 40, "an item the judge left out is not met")
 
     def test_local_task_never_asks_for_more_web_research(self):
-        self.assertEqual(pipeline.Pipeline.grade({"gaps": ["再查查"]}, 10, "draft")[3], [])
+        self.assertEqual(self.grade({"gaps": ["再查查"]}, kind="draft")[3], [])
+        self.assertEqual(self.grade({"gaps": ["再查查"]})[3], ["再查查"])
 
 
 class Restart(LineCase):
@@ -202,7 +309,7 @@ class Restart(LineCase):
         self.assertEqual(done["status"], "passed")
         self.assertEqual([e["task"] for e in self.events("task_resume", store)], [task])
         self.assertEqual([c["role"] for c in self.calls()].count("guard"), 1, "the guard's verdict was paid for once; reuse it")
-        self.assertAlmostEqual(done["cost"], 0.07, msg="what was spent before the restart still counts")
+        self.assertAlmostEqual(done["cost"], 0.09, msg="what was spent before the restart still counts")
         self.assertEqual(os.listdir(os.path.join(self.cfg.data, "tasks")), [], "a finished task leaves no checkpoint behind")
         self.assertEqual(pipe.add("下一个"), "t2", "task ids continue after a restart")
 
@@ -218,6 +325,29 @@ class Restart(LineCase):
         store, _ = self.start()
         self.assertEqual(self.wait_done(task, store)["status"], "passed")
         self.assertEqual([e["task"] for e in self.events("task_restart", store)], [task])
+
+    def test_checkpoint_from_an_older_version_is_not_trusted(self):
+        task = self.pipe.add("查一个会卡住的问题 [hang]")
+        deadline = time.time() + 10
+        while not any(c["role"] == "scout" for c in self.calls()) and time.time() < deadline:
+            time.sleep(0.05)
+        self.pipe.stop()
+        time.sleep(0.5)
+        self.store.close()
+        path = os.path.join(self.cfg.data, "tasks", task + ".json")
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        del old["v"]  # what a checkpoint looked like before evidence cards: free-text notes, no cards
+        old.update(notes="调研笔记", draft="# 旧稿", round=1)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(old, f)
+        with open(self.store.path, encoding="utf-8") as f:
+            lines = f.read().replace("[hang]", "")
+        with open(self.store.path, "w", encoding="utf-8") as f:
+            f.write(lines)
+        store, _ = self.start()
+        self.assertEqual(self.wait_done(task, store)["status"], "passed")
+        self.assertEqual([e["task"] for e in self.events("task_restart", store)], [task], "it starts over rather than half-resume")
 
     def test_truncated_last_line_in_the_log_does_not_block_startup(self):
         self.run_task("调研一个问题")
@@ -253,7 +383,7 @@ class Overnight(LineCase):
         self.assertGreater(wait["until"], t0, "the console needs to know when work resumes")
         self.assertEqual(len(self.events("quota_resume")), 1)
         roles = [c["role"] for c in self.calls()]
-        self.assertEqual(roles[:3], ["guard", "scout", "scout"], "the stage that hit the limit is asked again, nothing else is redone")
+        self.assertEqual(roles[:4], ["guard", "scout", "scout", "checker"], "the stage that hit the limit is asked again, nothing else is redone")
 
     def test_usage_limit_reported_only_in_words_is_still_a_pause(self):
         task, done = self.run_task("调研一个问题 [limitwords]")
@@ -302,7 +432,7 @@ class Overnight(LineCase):
         self.assertEqual(self.events("task_done", store)[-1]["status"], "passed")
 
     def test_task_budget_ships_the_best_draft_instead_of_another_round(self):
-        self.cfg.task_budget = 0.03  # the fake charges 0.01 a call: guard, scout, writer, judge already exceed it
+        self.cfg.task_budget = 0.03  # the fake charges 0.01 a call: one round already exceeds it
         task, done = self.run_task("调研一个问题 [climb]")
         self.assertEqual(len(self.events("score")), 1)
         self.assertEqual(done["status"], "below")
@@ -331,11 +461,11 @@ class Overnight(LineCase):
         self.assertEqual([c["role"] for c in self.calls()].count("scout"), 2, "first research came from the checkpoint")
 
     def test_roles_can_run_on_different_models(self):
-        self.cfg.models = {"guard": "haiku", "judge": "opus"}
+        self.cfg.models = {"guard": "haiku", "checker": "haiku", "judge": "opus"}
         self.cfg.fallback_model = "sonnet-fallback"
         self.run_task("调研一个问题")
         models = {c["role"]: c["argv"][c["argv"].index("--model") + 1] for c in self.calls()}
-        self.assertEqual(models, {"guard": "haiku", "scout": "sonnet", "writer": "sonnet", "judge": "opus"})
+        self.assertEqual(models, {"guard": "haiku", "scout": "sonnet", "checker": "haiku", "writer": "sonnet", "judge": "opus"})
         for c in self.calls():
             self.assertEqual(c["argv"][c["argv"].index("--fallback-model") + 1], "sonnet-fallback")
 

@@ -5,15 +5,23 @@ no agent ever holds both private files and a way out.
 
   guard               no tools                       neutral directory
   scout               web search and fetch           neutral directory
+  checker             web fetch                      neutral directory
   writer (research)   no tools                       neutral directory
   writer (local)      read-only file tools           the workspace
-  judge  (research)   web search and fetch           neutral directory
+  judge  (research)   no tools                       neutral directory
   judge  (local)      read-only file tools           the workspace
 
 None of them can write files, run commands, or reach MCP servers. Claude Code's
 read tools are not confined to the directory an agent starts in, so agents that
 get them also get a PreToolUse hook (pathguard.py) that refuses any path
 outside the workspace.
+
+Research does not travel between agents as prose. The scout hands back evidence
+cards: one claim, the page it came from, and the sentence on that page it rests
+on. A checker opens each page before anything is written; the writer only gets
+the cards that held up, and cites them by number. The judge answers yes or no
+per item and the score is worked out here, so the evidence part of it is the
+share of key points that rest on a checked card, not an impression.
 
 Things that go wrong overnight are handled here too. When the account runs out
 of quota the whole line waits for the reset instead of failing every task. Each
@@ -34,14 +42,15 @@ import threading
 import time
 
 from . import prompts as P
-from .text import answer_of, parse_json, visible_len
+from .text import CARD_REF, answer_of, parse_cards, parse_json, points_of, seal, visible_len
 
 WEB = "WebSearch,WebFetch"
+FETCH = "WebFetch"
 LOCAL = "Read,Grep,Glob"
 NONE = ""
 AGENT_TIMEOUT = 25 * 60
 IDLE_BEFORE_BRIEF = 8  # seconds the line must stay empty before the brief is written
-PARTS = (("criteria", 50), ("evidence", 30), ("clarity", 20))
+CHECKPOINT = 2  # bump when the shape of a saved task changes; older checkpoints start over
 PATHGUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathguard.py")
 STALL = 3  # a revision that gains fewer points than this ends the task early
 QUOTA_MIN_WAIT = 60  # seconds; never hammer a limit that was just hit
@@ -118,7 +127,7 @@ class Pipeline:
                 s = json.load(f)
         except (OSError, ValueError):
             return {}
-        return s if isinstance(s, dict) else {}
+        return s if isinstance(s, dict) and s.get("v") == CHECKPOINT else {}
 
     def save(self, task, s):
         os.makedirs(self.tasks_dir, exist_ok=True)
@@ -280,6 +289,7 @@ class Pipeline:
     # --- one task through the line --------------------------------------
     def run(self, task, text):
         s = self.load(task)  # whatever an earlier run of this task already paid for
+        s.setdefault("v", CHECKPOINT)
         s.setdefault("cost", 0.0)
         s.setdefault("history", [])
         title = s.get("title") or text[:24]
@@ -302,23 +312,34 @@ class Pipeline:
                 self.save(task, s)
             kind, criteria = s["kind"], s["criteria"]
 
-            local = kind in ("draft", "both")
+            local, web = kind in ("draft", "both"), kind in ("research", "both")
             brief = f"任务：{text}\n\n验收清单：\n" + "\n".join(f"- {x}" for x in criteria) + "\n\n"
-            if kind in ("research", "both") and "notes" not in s:
-                s["notes"], c = self.agent(task, "scout", 1, brief + P.SCOUT_PROMPT, P.SCOUT_SYS, WEB, self.neutral)
+            if web and "cards" not in s:
+                found, c = self.agent(task, "scout", 1, brief + P.SCOUT_PROMPT, P.SCOUT_SYS, WEB, self.neutral)
                 spend(c)
+                s["cards"], s["missing"] = parse_cards(found)
                 self.save(task, s)
+            if web:
+                self.check(task, s, 1, spend)
             w_tools, w_cwd = (LOCAL, self.cfg.workspace) if local else (NONE, self.neutral)
-            j_tools, j_cwd = (LOCAL, self.cfg.workspace) if local else (WEB, self.neutral)
-            how = P.WRITER_LOCAL if local else P.WRITER_NOTES_ONLY
+            j_tools, j_cwd = (LOCAL, self.cfg.workspace) if local else (NONE, self.neutral)
+            how = (P.WRITER_LOCAL if local else "") + (P.WRITER_CARDS if web else "")
+
+            def held():
+                return [c for c in s.get("cards", []) if c["verdict"] == "supported"]
 
             def source():
-                return (f"<调研笔记>\n{s['notes']}\n</调研笔记>\n\n" if s.get("notes") else "") + how
+                if not web:
+                    return how
+                loose = [f"{c['claim']}（出处没能核实）" for c in s["cards"] if c["verdict"] == "unknown"] + s["missing"]
+                return (f"<证据卡>\n{P.cards_block(held(), bare=True) or '（没有通过核对的证据卡）'}\n</证据卡>\n\n"
+                        + ("<没核实>\n" + "\n".join(f"- {x}" for x in loose) + "\n</没核实>\n\n" if loose else "") + how)
 
             if "draft" not in s:
-                s["draft"], c = self.agent(task, "writer", 1, brief + source() + "写出交付物。\n\n" + P.FORMAT, P.WRITER_SYS,
-                                           w_tools, w_cwd)
+                draft, c = self.agent(task, "writer", 1, brief + source() + "写出交付物。\n\n" + P.fmt(kind), P.WRITER_SYS,
+                                      w_tools, w_cwd)
                 spend(c)
+                s["draft"] = self.fit(task, 1, draft, brief, spend)
                 s["round"] = 1
                 self.save(task, s)
 
@@ -327,18 +348,20 @@ class Pipeline:
                 rnd, draft = s["round"], s["draft"]
                 if len(s["history"]) < rnd:  # this draft has not been judged yet
                     n = visible_len(draft)
+                    seen = f"<证据卡>\n{P.cards_block(held(), bare=True)}\n</证据卡>\n\n" if web else ""
                     g, c = self.agent_json(
-                        task, "judge", rnd, brief + f"<交付物>\n{draft}\n</交付物>\n\n审这份交付物。\n\n"
-                        + P.JUDGE_PROMPT.format(check=P.JUDGE_CHECK_LOCAL if local else P.JUDGE_CHECK,
-                                                length=f"实测附录之前有 {n} 个字，上限 {P.LIMIT}。"),
+                        task, "judge", rnd, brief + seen + f"<交付物>\n{draft}\n</交付物>\n\n审这份交付物。\n\n"
+                        + P.JUDGE_PROMPT.format(check=P.JUDGE_CHECK[kind], length=f"实测附录之前有 {n} 个字，上限 {P.LIMIT}。"),
                         P.JUDGE_SYS, j_tools, j_cwd)
                     spend(c)
-                    score, parts, issues, gaps, met = self.grade(g, n, kind)
-                    self.store.emit("score", task=task, round=rnd, score=score, parts=parts, criteria_met=met,
+                    score, parts, issues, gaps, met, points = self.grade(g, draft, kind, criteria, held())
+                    if parts["criteria"] == 50 and parts["evidence"] == 30:
+                        gaps = []  # more research helps when facts are missing, not when the draft only reads badly
+                    self.store.emit("score", task=task, round=rnd, score=score, parts=parts, criteria_met=met, points=points,
                                     issues=[{"where": x["where"], "problem": x["problem"]} for x in issues], gaps=gaps)
                     s["history"].append(score)
                     if "best" not in s or score > s["best"]["score"]:
-                        s["best"] = {"score": score, "draft": draft, "issues": issues}
+                        s["best"] = {"score": score, "draft": draft, "issues": issues, "points": points}
                     s["review"] = {"issues": issues, "gaps": gaps}
                     self.save(task, s)
                 score, review = s["history"][rnd - 1], s["review"]
@@ -350,60 +373,135 @@ class Pipeline:
                 if self.cfg.task_budget and s["cost"] >= self.cfg.task_budget:
                     why = f"已花 ${s['cost']:.2f}，到了单任务预算 ${self.cfg.task_budget:g}，用最好的一版交稿"
                     break
-                if review["gaps"] and not review.get("scouted"):
-                    more, c = self.agent(task, "scout", rnd + 1, brief + P.SCOUT_MORE + "\n".join(f"- {x}" for x in review["gaps"]),
-                                         P.SCOUT_SYS, WEB, self.neutral)
+                if web and review["gaps"] and not review.get("scouted"):
+                    more, c = self.agent(task, "scout", rnd + 1, brief + P.SCOUT_MORE.format(
+                        gaps="\n".join(f"- {x}" for x in review["gaps"])) + P.SCOUT_PROMPT, P.SCOUT_SYS, WEB, self.neutral)
                     spend(c)
-                    s["notes"] = s.get("notes", "") + "\n\n## 补查\n" + more
+                    cards, missing = parse_cards(more, len(s["cards"]))
+                    s["cards"] += cards
+                    s["missing"] = (s["missing"] + missing)[:6]
                     review["scouted"] = True
                     self.save(task, s)
+                if web:
+                    self.check(task, s, rnd + 1, spend)
                 fixes = "\n".join(f"- {x['where']}：{x['problem']} → {x['fix']}" for x in review["issues"])
-                s["draft"], c = self.agent(task, "writer", rnd + 1, brief + source() + f"<上一版>\n{draft}\n</上一版>\n\n"
-                                           f"<审稿意见>\n{fixes}\n</审稿意见>\n\n" + P.WRITER_REVISE + P.FORMAT,
-                                           P.WRITER_SYS, w_tools, w_cwd)
+                revised, c = self.agent(task, "writer", rnd + 1, brief + source() + f"<上一版>\n{draft}\n</上一版>\n\n"
+                                        f"<审稿意见>\n{fixes}\n</审稿意见>\n\n" + P.WRITER_REVISE + P.fmt(kind),
+                                        P.WRITER_SYS, w_tools, w_cwd)
                 spend(c)
+                s["draft"] = self.fit(task, rnd + 1, revised, brief, spend)
                 s["round"] = rnd + 1
                 self.save(task, s)
             best = s["best"]
             passed = best["score"] >= self.cfg.passing
-            rel = self.write(task, text, title, best["draft"], s["history"], s["cost"], [] if passed else best["issues"], why)
+            rel = self.write(task, text, title, best["draft"], s["history"], s["cost"], best["issues"], passed, why,
+                             s.get("cards") if web else None, best["points"])
             if self.finish(task, title, "passed" if passed else "below", s["cost"], score=best["score"], file=rel,
                            answer=answer_of(best["draft"]), reason=why):
                 self.forget(task)
         except Exception as e:  # a broken task must not take the line down; its checkpoint stays for a retry
             self.finish(task, title, "failed", s["cost"], reason=str(e)[:300])
 
+    def fit(self, task, rnd, draft, brief, spend):
+        """A draft over the length limit goes back for trimming before the judge is paid to say so.
+
+        Length is something this code can measure, so it does not take a judging round to find out. Trimming is
+        editing text that already exists: no tools, whatever the task. Two tries, then the judge sees it as it is.
+        """
+        for _ in range(2):
+            n = visible_len(draft)
+            if n <= P.LIMIT:
+                break
+            draft, c = self.agent(task, "writer", rnd, brief + P.WRITER_TRIM.format(n=n, limit=P.LIMIT, target=P.LIMIT - 50)
+                                  + f"<交付物>\n{draft}\n</交付物>", P.WRITER_SYS, NONE, self.neutral)
+            spend(c)
+        return draft
+
+    def check(self, task, s, rnd, spend):
+        """Open the page behind every card that has not been checked yet."""
+        todo = [c for c in s["cards"] if "verdict" not in c]
+        if not todo:
+            return
+        v, c = self.agent_json(task, "checker", rnd, P.CHECK_PROMPT.format(cards=P.cards_block(todo)), P.CHECK_SYS, FETCH,
+                               self.neutral)
+        spend(c)
+        verdicts = v.get("verdicts") if isinstance(v.get("verdicts"), list) else []
+        said = {str(x.get("id")): x for x in verdicts if isinstance(x, dict)}
+        for card in todo:  # a card the checker skipped was not checked: it does not count as supported
+            x = said.get(card["id"], {})
+            card["verdict"] = x.get("verdict") if x.get("verdict") in ("supported", "unsupported") else "unknown"
+            card["note"] = str(x.get("note") or "")[:200]
+        self.save(task, s)
+        count = {k: sum(x["verdict"] == k for x in s["cards"]) for k in ("supported", "unsupported", "unknown")}
+        marks = "".join({"supported": "y", "unsupported": "n"}.get(x["verdict"], "q") for x in s["cards"])  # one letter a card
+        self.store.emit("cards", task=task, round=rnd, total=len(s["cards"]), marks=marks, **count)
+
     @staticmethod
-    def grade(g, length, kind):
-        """Turn the judge's reply into a score. Nothing in the reply is trusted to be well-formed."""
-        raw = g.get("parts") if isinstance(g.get("parts"), dict) else {}
-        parts = {}
-        for key, cap in PARTS:
+    def grade(g, draft, kind, criteria, cards):
+        """Turn the judge's yes-and-no answers into a score. Nothing in the reply is trusted to be well-formed.
+
+        criteria 50: the share of checklist items met. evidence 30: the share of key points that rest on a
+        source, which for anything from the web means a card the checker confirmed. clarity 20: two questions,
+        and nothing at all for a draft that is over the length limit.
+        """
+        def rows(key):
+            return [x for x in g.get(key) or [] if isinstance(x, dict)] if isinstance(g.get(key), list) else []
+
+        said = rows("criteria_met")
+        met = [{"item": item, "met": i < len(said) and said[i].get("met") is True,
+                "note": str(said[i].get("note") or "")[:200] if i < len(said) else ""} for i, item in enumerate(criteria)]
+        backed = {}
+        for x in rows("points"):
             try:
-                parts[key] = max(0, min(cap, int(raw.get(key) or 0)))
+                backed[int(x.get("n"))] = (x.get("backed") is True, str(x.get("note") or "")[:200])
             except (TypeError, ValueError):
-                parts[key] = 0
-        issues = [{"where": str(x.get("where") or ""), "problem": str(x.get("problem") or ""), "fix": str(x.get("fix") or "")}
-                  for x in (g.get("issues") or [])[:8] if isinstance(x, dict)]
+                pass
+        good = {c["id"] for c in cards}
+        points, issues = [], []
+        for i, line in enumerate(points_of(draft), 1):
+            refs = CARD_REF.findall(line)
+            ok, note = backed.get(i, (False, ""))
+            bad = [r for r in refs if r not in good]
+            problem = ("没标证据卡号" if kind == "research" and not refs else
+                       f"标的 {'、'.join(bad)} 不是核对通过的证据卡" if bad else
+                       "" if ok else note or "出处没有撑住这句话")
+            points.append(not problem)
+            if problem:
+                issues.append({"where": f"要点第 {i} 条", "problem": problem,
+                               "fix": "换成出处实际支持的说法；撑不住就删掉，或挪到「没确认的」并写明没确认什么"})
+        clarity = g.get("clarity") if isinstance(g.get("clarity"), dict) else {}
+        parts = {"criteria": int(50 * sum(m["met"] for m in met) / len(met) + 0.5) if met else 0,
+                 "evidence": int(30 * sum(points) / len(points) + 0.5) if points else 0,
+                 "clarity": 10 * (clarity.get("answer_first") is True) + 10 * (clarity.get("no_filler") is True)}
+        issues += [{"where": str(x.get("where") or ""), "problem": str(x.get("problem") or ""), "fix": str(x.get("fix") or "")}
+                   for x in rows("issues")[:6]]
+        length = visible_len(draft)
         if length > P.LIMIT:  # too long to read is a fail on readability, whatever the judge felt
             parts["clarity"] = 0
             issues.insert(0, {"where": "附录之前", "problem": f"有 {length} 个字，上限 {P.LIMIT}", "fix": "砍到上限以内，细节挪进附录"})
-        gaps = [str(x) for x in (g.get("gaps") or [])[:5]] if kind != "draft" else []
-        met = [{"item": str(x.get("item") or ""), "met": bool(x.get("met")), "note": str(x.get("note") or "")[:200]}
-               for x in (g.get("criteria_met") or [])[:8] if isinstance(x, dict)]
-        return sum(parts.values()), parts, issues, gaps, met
+        gaps = [str(x) for x in g.get("gaps") or []][:5] if kind != "draft" and isinstance(g.get("gaps"), list) else []
+        return sum(parts.values()), parts, issues[:10], gaps, met, points
 
-    def write(self, task, text, title, body, history, cost, open_issues, why=""):
+    def write(self, task, text, title, body, history, cost, issues, passed, why="", cards=None, points=()):
+        if cards is not None:
+            body = seal(body, cards)
+        if points:  # how far to trust it, before anything else: more use to a reader than the score
+            weak = len(points) - sum(points)
+            line = f"> 要点 {len(points)} 条，{sum(points)} 条的出处核对过" + (f"，{weak} 条没撑住，别直接引用" if weak else "") + "。"
+            head, sep, rest = body.partition("\n")
+            body = f"{head}\n\n{line}\n{rest}" if head.startswith("# ") else f"{line}\n\n{body}"
         now = datetime.datetime.now()
         slug = re.sub(r"[^\w一-鿿]+", "-", title).strip("-")[:32] or task
         rel = os.path.join(now.strftime("%Y-%m-%d"), f"{now.strftime('%H%M')}-{task}-{slug}.md")
         foot = ["", "---", f"- 任务：{text}",
-                f"- 判官打分：{' → '.join(map(str, history))}（{self.cfg.passing} 分出稿）。分数是模型对照验收清单打的，不等于内容正确。",
+                f"- 判官打分：{' → '.join(map(str, history))}（{self.cfg.passing} 分出稿）。"
+                "分数由判官逐条打勾算出，核对过的出处也只说明原文写了这句话，不等于内容正确。",
                 f"- 按 API 价折算约 ${cost:.2f}"]
         if why:
             foot.append(f"- {why}")
-        if open_issues:
-            foot += ["", "**没解决的审稿意见**"] + [f"- {x['where']}：{x['problem']}" for x in open_issues]
+        if issues:  # a draft over the line can still have notes against it; the reader gets them either way
+            foot += ["", "**判官还提了这些，过线后没再改**" if passed else "**没解决的审稿意见**"]
+            foot += [f"- {x['where']}：{x['problem']}" for x in issues]
         path = os.path.join(self.cfg.out, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:

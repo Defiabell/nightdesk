@@ -76,7 +76,7 @@ a{color:inherit}
 
 /* ───────── pipeline band ───────── */
 .band{position:relative;margin:12px 16px 0;padding:58px 22px 54px;border:1px solid var(--line);border-radius:16px;
-  display:grid;grid-template-columns:130px repeat(4,minmax(0,1fr)) 130px;column-gap:42px;align-items:start;
+  display:grid;grid-template-columns:118px repeat(5,minmax(0,1fr)) 118px;column-gap:32px;align-items:start;
   background:
     radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--ink) 4.5%,transparent) 1px,transparent 1.2px) 0 0/22px 22px,
     linear-gradient(180deg,color-mix(in srgb,var(--ink) 2%,transparent),color-mix(in srgb,var(--ink) 0%,transparent));
@@ -128,7 +128,7 @@ a{color:inherit}
 .station.flash-bad{animation:badflash 1.2s ease-out}
 .st-head{display:flex;align-items:baseline;gap:8px;height:26px}
 .st-idx{font:500 10.5px var(--mono);color:var(--faint)}
-.st-name{font-size:19px;font-weight:650;letter-spacing:.12em}
+.st-name{font-size:19px;font-weight:650;letter-spacing:.12em;white-space:nowrap}
 .st-en{font:600 9.5px var(--mono);letter-spacing:.22em;color:var(--faint)}
 .st-load{margin-left:auto;font-size:11px;color:var(--faint);white-space:nowrap}
 .station.busy .st-load{color:var(--neon)}
@@ -138,6 +138,27 @@ a{color:inherit}
 .st-occ{display:flex;flex-direction:column;gap:5px}
 .st-foot{font:10.5px var(--mono);color:var(--faint);height:15px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .st-foot b{color:var(--dim);font-weight:500}
+.deck{display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start}
+.deck i{display:block;width:10px;height:15px;background:var(--c);clip-path:polygon(0 0,calc(100% - 3px) 0,100% 3px,100% 100%,0 100%);
+  animation:cardflip .46s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*55ms)}
+.deck i.y{--c:var(--ok)}.deck i.n{--c:var(--hot)}.deck i.q{--c:var(--warn)}
+.deck em{font:normal 10.5px var(--mono);color:var(--faint);line-height:15px}
+.deck.still i{animation:none}
+@keyframes cardflip{0%{transform:perspective(60px) rotateY(88deg);background:var(--faint);opacity:.25}55%{transform:perspective(60px) rotateY(0) scale(1.25);background:var(--bright);opacity:1}100%{transform:none}}
+.st-deck{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:9px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px}
+.st-deck .cap{font:10.5px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-deck .cap b{color:var(--ok);font-weight:600}.st-deck .cap b.no{color:var(--hot)}.st-deck .cap b.q{color:var(--warn)}
+.st-deck .hd{font:600 9.5px var(--mono);letter-spacing:.24em;color:var(--faint)}
+@media (prefers-reduced-motion:reduce){.deck i{animation:none}}
+.viz{display:flex;align-items:center;gap:14px;margin-top:8px}
+.viz .parts{flex:1;margin-top:0}
+.ring{width:86px;height:86px;flex:none}
+.ring circle{fill:none;stroke-width:7}
+.ring .tr{stroke:color-mix(in srgb,var(--ink) 9%,transparent)}
+.ring text{font:700 22px var(--mono);fill:var(--warn-hi);text-anchor:middle}
+.ring text.ok{fill:var(--ok)}
+.ring text.rsub{font:400 8.5px var(--mono);fill:var(--faint);letter-spacing:.12em}
+.parts .sw{display:inline-block;width:7px;height:7px;margin-right:6px;vertical-align:1px}
 .idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--ghost);border:1px dashed color-mix(in srgb,var(--ink) 6%,transparent);border-radius:9px}
 .idle b{font-size:13px;font-weight:500;letter-spacing:.3em;color:color-mix(in srgb,var(--faint) 55%,var(--bg))}
 .idle span{font-size:11px;color:var(--faint)}
@@ -403,9 +424,11 @@ a.res:hover{filter:brightness(1.12)}
 @keyframes dawnin{from{opacity:0;transform:translate(-50%,-40%)}to{opacity:1;transform:translate(-50%,-50%)}}
 
 @media (max-height:860px){:root{--sth:214px}}
+@media (max-width:1560px){.sub span{display:none}}
 @media (max-width:1360px){
-  .band{column-gap:34px;grid-template-columns:118px repeat(4,minmax(0,1fr)) 118px;padding-left:18px;padding-right:18px}
+  .band{column-gap:26px;grid-template-columns:104px repeat(5,minmax(0,1fr)) 104px;padding-left:16px;padding-right:16px}
   .stat{padding:0 10px}
+  .st-en{display:none}
   .clock span{display:none}
   .sub span{display:none}
   .r-kind{display:none}
@@ -622,7 +645,7 @@ a.res:hover{filter:brightness(1.12)}
   <header class="top">
     <div class="brand">
       <div class="logo">夜班</div>
-      <div class="sub">NIGHTDESK<br><span>闸门 → 探子 → 执笔 → 判官</span></div>
+      <div class="sub">NIGHTDESK<br><span>闸门 → 探子 → 核对 → 执笔 → 判官</span></div>
     </div>
     <div class="conn" id="conn"><i></i><span>连接中……</span></div>
     <div class="stats">
@@ -743,10 +766,10 @@ const mq = matchMedia('(prefers-reduced-motion: reduce)');
 let RM = mq.matches;
 mq.addEventListener && mq.addEventListener('change', e => { RM = e.matches; });
 
-const STAGES = ['guard', 'scout', 'writer', 'judge'];
-const SNAME = {guard: '闸门', scout: '探子', writer: '执笔', judge: '判官'};
-const SEN = {guard: 'GUARD', scout: 'SCOUT', writer: 'WRITER', judge: 'JUDGE'};
-const SROLE = {guard: '判断能不能做 · 写验收清单', scout: '上网调研 · 产出带来源的笔记', writer: '写出交付物', judge: '对照清单打分 · 不到出稿线就打回'};
+const STAGES = ['guard', 'scout', 'checker', 'writer', 'judge'];
+const SNAME = {guard: '闸门', scout: '探子', checker: '核对', writer: '执笔', judge: '判官'};
+const SEN = {guard: 'GUARD', scout: 'SCOUT', checker: 'CHECK', writer: 'WRITER', judge: 'JUDGE'};
+const SROLE = {guard: '判断能不能做 · 写验收清单', scout: '上网调研 · 交回证据卡', checker: '逐张打开出处 · 对不上的丢掉', writer: '写出交付物', judge: '逐条打勾算分 · 不到出稿线就打回'};
 const KIND = {research: '调研', draft: '起草', both: '调研＋起草'};
 const STATUS = {queued: '排队', running: '进行中', passed: '可直接用', below: '要你过目', rejected: '被拦下', failed: '失败'};
 const DONE = new Set(['passed', 'below', 'rejected', 'failed']);
@@ -770,7 +793,7 @@ function setH(el, v) { if (el._h !== v) { el._h = v; el.innerHTML = v; } }
 const cfg = {pass: null, rounds: null, workers: null};
 const S = {
   tasks: new Map(), archived: new Map(), showArch: false, seq: 0, firstTs: null, lastTs: null, tools: 0, cost: 0, brief: null,
-  st: {}, rework: 0, refill: 0, judged: 0, scoreSum: 0, lastScore: null, lastDone: null,
+  st: {}, rework: 0, refill: 0, judged: 0, scoreSum: 0, lastScore: null, lastDone: null, deck: null,
   conn: 'connecting', err: '', loaded: false, downSince: null, srvNow: null, at: 0, rate: 1,
   pin: null, auto: null, autoAt: 0, log: [], logDirty: [],
   hold: null, over: null,  // waiting for quota until <ts>; paused on the run budget
@@ -896,6 +919,16 @@ function apply(e, live) {
       follow(t, live, false);
       break;
     }
+    case 'cards': {
+      const n = k => Math.max(0, +e[k] || 0);
+      t.cards = {total: n('total'), supported: n('supported'), unsupported: n('unsupported'), unknown: n('unknown')}; t.touch = e.ts;
+      t.cards.marks = typeof e.marks === 'string' && e.marks ? e.marks : 'y'.repeat(t.cards.supported) + 'n'.repeat(t.cards.unsupported) + 'q'.repeat(t.cards.unknown);
+      S.deck = {task: t.id, c: t.cards, live: !!live};
+      ln.cls = t.cards.supported ? 'ok' : 'bad'; ln.s = '核对';
+      ln.m = '证据卡 ' + t.cards.total + ' 张 · 核对通过 ' + t.cards.supported +
+        (t.cards.unsupported ? ' · 原文不支持 ' + t.cards.unsupported : '') + (t.cards.unknown ? ' · 没能核实 ' + t.cards.unknown : '');
+      break;
+    }
     case 'score': {
       const sc = +e.score;
       t.scores.push({round: e.round || t.round, score: sc, parts: e.parts || null});
@@ -970,10 +1003,10 @@ STAGES.forEach((s, i) => {
   el.className = 'station'; el.dataset.node = s;
   el.innerHTML = '<div class="st-head"><span class="st-idx">0' + (i + 1) + '</span><span class="st-name">' + SNAME[s] + '</span><span class="st-en">' + SEN[s] + '</span>' +
     '<span class="st-load"></span></div>' +
-    '<div class="st-role">' + SROLE[s] + '</div><div class="st-body"><div class="st-occ"></div><div class="idle"><b>空闲</b><span></span></div></div><div class="st-foot"></div>';
+    '<div class="st-role">' + SROLE[s] + '</div><div class="st-body"><div class="st-occ"></div><div class="idle"><b>空闲</b><span></span></div>' + (s === 'checker' ? '<div class="st-deck" style="display:none"></div>' : '') + '</div><div class="st-foot"></div>';
   band.insertBefore(el, exitDock);
   ST[s] = {el, occ: el.querySelector('.st-occ'), idle: el.querySelector('.idle'), idleSub: el.querySelector('.idle span'),
-    load: el.querySelector('.st-load'), foot: el.querySelector('.st-foot'), body: el.querySelector('.st-body')};
+    load: el.querySelector('.st-load'), foot: el.querySelector('.st-foot'), body: el.querySelector('.st-body'), deck: el.querySelector('.st-deck')};
 });
 const G = {};
 function rel(el) {
@@ -1190,6 +1223,15 @@ function renderBand(force) {
       it => { if (it.more) { const d = document.createElement('div'); d.className = 'occ more'; return d; } return occMake(it.t); },
       (el, it) => { if (it.more) setT(el, '还有 ' + it.more + ' 个任务在这一站'); else occUpd(el, it.t); });
     o.idle.style.display = busy ? 'none' : '';
+    if (o.deck) {
+      const d = S.deck, show = !busy && !!d;
+      o.deck.style.display = show ? '' : 'none';
+      if (show) {
+        o.idle.style.display = 'none';
+        setH(o.deck, '<span class="hd">上一批 ' + esc(d.task) + '</span>' + deckHtml(d.c.marks, !d.live, 39) + '<span class="cap">' + d.c.total + ' 张 · 通过 <b>' + d.c.supported + '</b>' +
+          (d.c.unsupported ? ' · 丢掉 <b class="no">' + d.c.unsupported + '</b>' : '') + (d.c.unknown ? ' · 存疑 <b class="q">' + d.c.unknown + '</b>' : '') + '</span>');
+      }
+    }
     const last = S.st[s].last;
     o.idleSub.dataset.ago = last ? last.ts : '';
     o.idleSub.dataset.pre = last ? '上一个 ' + last.task + (last.ok ? '' : '（出错）') + ' · ' : '';
@@ -1258,6 +1300,24 @@ function rowMake(t) {
   el.addEventListener('click', ev => { if (ev.target.closest('a')) return; pinTask(t.id); });
   if (S.loaded && !RM) el.classList.add('fresh');
   return el;
+}
+function deckHtml(marks, still, max) {
+  const m = String(marks || '').replace(/[^ynq]/g, '');
+  let h = '<div class="deck' + (still ? ' still' : '') + '">';
+  for (let i = 0; i < Math.min(m.length, max); i++) h += '<i class="' + m[i] + '" style="--i:' + i + '"></i>';
+  return h + (m.length > max ? '<em>+' + (m.length - max) + '</em>' : '') + '</div>';
+}
+function ringHtml(p, score, ok) {
+  const C = 2 * Math.PI * 36, GAP = 4;
+  let off = 0, h = '';
+  for (const [k, mx, col] of [['criteria', 50, 'var(--neon)'], ['evidence', 30, 'var(--violet)'], ['clarity', 20, 'var(--hot)']]) {
+    const v = Math.max(0, Math.min(mx, +p[k] || 0)), seg = mx / 100 * C - GAP, at = 'stroke-dashoffset="' + (-(off / 100 * C + GAP / 2)).toFixed(2) + '"';
+    h += '<circle class="tr" r="36" cx="45" cy="45" stroke-dasharray="' + seg.toFixed(2) + ' ' + C.toFixed(2) + '" ' + at + '/>';
+    if (v) h += '<circle r="36" cx="45" cy="45" style="stroke:' + col + '" stroke-dasharray="' + (seg * v / mx).toFixed(2) + ' ' + C.toFixed(2) + '" ' + at + '/>';
+    off += mx;
+  }
+  return '<svg class="ring" viewBox="0 0 90 90" aria-hidden="true"><g transform="rotate(-90 45 45)">' + h + '</g>' +
+    '<text x="45" y="51" class="' + (ok ? 'ok' : '') + '">' + esc(score) + '</text><text x="45" y="63" class="rsub">／100</text></svg>';
 }
 function scoreTrail(t, big) {
   if (!t.scores.length) return '';
@@ -1343,10 +1403,18 @@ function renderFocus() {
     const last = t.scores[t.scores.length - 1], p = last.parts;
     h += '<div class="f-sec"><h5>每轮分数</h5><div class="trail-big">' + scoreTrail(t, true) + (pass != null ? '<span class="passline">线 ' + pass + '</span>' : '') + '</div>';
     if (p && typeof p === 'object') {
-      const part = (n, k, mx) => '<span>' + n + '</span><div class="bar"><i style="width:' + Math.max(0, Math.min(100, (+p[k] || 0) / mx * 100)) + '%"></i></div><em>' + esc(p[k] ?? '—') + '／' + mx + '</em>';
-      h += '<div class="parts">' + part('满足清单', 'criteria', 50) + part('证据', 'evidence', 30) + part('清晰', 'clarity', 20) + '</div>';
+      const part = (n, k, mx, col) => '<span><i class="sw" style="background:' + col + '"></i>' + n + '</span><div class="bar"><i style="background:' + col + ';box-shadow:none;width:' + Math.max(0, Math.min(100, (+p[k] || 0) / mx * 100)) + '%"></i></div><em>' + esc(p[k] ?? '—') + '／' + mx + '</em>';
+      h += '<div class="viz">' + ringHtml(p, last.score, pass != null && last.score >= pass) +
+        '<div class="parts">' + part('满足清单', 'criteria', 50, 'var(--neon)') + part('证据', 'evidence', 30, 'var(--violet)') + part('清晰', 'clarity', 20, 'var(--hot)') + '</div></div>';
     }
     h += '</div>';
+  }
+  if (t.cards) {
+    const c = t.cards;
+    h += '<div class="f-sec"><h5>证据卡 <span>' + esc(c.total) + ' 张</span></h5>' + deckHtml(c.marks, true, 72) +
+      '<div style="font-size:11.5px;color:var(--dim);margin-top:7px">通过 <b style="color:var(--ok)">' + esc(c.supported) + '</b>' +
+      (c.unsupported ? ' · 原文不支持 <b style="color:var(--hot)">' + esc(c.unsupported) + '</b>' : '') + (c.unknown ? ' · 没能核实 <b style="color:var(--warn)">' + esc(c.unknown) + '</b>' : '') +
+      ' · 只有通过的交给执笔</div></div>';
   }
   if (t.status === 'passed' || t.status === 'below' || t.status === 'failed') {
     h += '<div class="f-sec"><h5>结果</h5><div class="f-result">';
@@ -1546,7 +1614,7 @@ function makeMock() {
   const simNow = () => t0 + (performance.now() - real0) / 1000 * rate;
   const events = []; let seq = 0, clock = t0;
   const emit = o => events.push(Object.assign({seq: ++seq, ts: Math.round(clock * 100) / 100}, o));
-  const COST = {guard: [.004, .009], scout: [.18, .42], writer: [.1, .26], judge: [.12, .21]};
+  const COST = {guard: [.004, .009], scout: [.1, .2], checker: [.01, .02], writer: [.03, .07], judge: [.03, .07]};
   const cost = {}, outcome = {};
   let idN = 0, briefed = false, everTask = false;
   const waiting = [], procs = [], schedule = [];
@@ -1644,6 +1712,7 @@ function makeMock() {
     for (let i = 0; i < n; i++) out.push(i % 2 ? pickN(u, 1)[0] : pickN(q, 1)[0]);
     return out;
   }
+  const cardN = {};
   function* runTask(id, spec) {
     yield* stage(id, 'guard', 1, R(5, 12), []);
     emit({type: 'guard_verdict', task: id, allow: spec.allow, kind: spec.kind, title: spec.title,
@@ -1652,8 +1721,15 @@ function makeMock() {
     let prev = null, best = 0;
     for (let r = 1; r <= ROUNDS; r++) {
       const plan = spec.rounds ? spec.rounds[Math.min(r - 1, spec.rounds.length - 1)] : {score: 80};
-      if (r === 1 && spec.kind !== 'draft') yield* stage(id, 'scout', r, R(70, 130), scoutTools(spec));
-      else if (prev && prev.gaps && prev.gaps.length) yield* stage(id, 'scout', r, R(45, 80), scoutTools(spec, prev.gaps));
+      const scouted = r === 1 ? spec.kind !== 'draft' : !!(prev && prev.gaps && prev.gaps.length && spec.kind !== 'draft');
+      if (scouted) {
+        yield* stage(id, 'scout', r, r === 1 ? R(70, 130) : R(45, 80), scoutTools(spec, r === 1 ? null : prev.gaps));
+        yield* stage(id, 'checker', r, R(20, 40), pickN(spec.u || ['https://example.org/docs'], 2).map(x => ['WebFetch', x]));
+        cardN[id] = (cardN[id] || 0) + (r === 1 ? 7 + Math.floor(rnd() * 5) : 2 + Math.floor(rnd() * 3));
+        const bad = Math.min(2, Math.floor(cardN[id] / 6));
+        const mk = Array.from({length: cardN[id]}, (_, i) => i < bad ? 'n' : i === bad ? 'q' : 'y').sort(() => rnd() - .5).join('');
+        emit({type: 'cards', task: id, round: r, total: cardN[id], supported: cardN[id] - bad - 1, unsupported: bad, unknown: 1, marks: mk});
+      }
       if (spec.restart && !spec._restarted) {
         spec._restarted = true;
         emit({type: 'stage_start', task: id, stage: 'writer', round: r});
@@ -1665,7 +1741,7 @@ function makeMock() {
       const wt = spec.kind === 'research' ? [] : [['Glob', 'docs/**/*.md'], ['Grep', spec.title.slice(0, 6)], ['Read', 'docs/handbook.md']];
       yield* stage(id, 'writer', r, R(50, 110), fail ? wt.slice(0, 1) : wt, !fail);
       if (fail) { yield .5; done(id, 'failed', null, null, spec.failReason || '执笔阶段出错'); return; }
-      const jt = spec.kind === 'research' ? pickN(spec.u || [], 2).map(x => ['WebFetch', x]) : [['Read', 'docs/handbook.md']];
+      const jt = spec.kind === 'research' ? [] : [['Read', 'docs/handbook.md']];
       yield* stage(id, 'judge', r, R(30, 55), jt);
       best = Math.max(best, plan.score);
       emit({type: 'score', task: id, round: r, score: plan.score, parts: parts(plan.score), issues: plan.issues || [], gaps: plan.gaps || []});

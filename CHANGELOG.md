@@ -14,8 +14,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - `--task-budget` and `--budget`.
 - `--model-guard`, `--model-scout`, `--model-writer`, `--model-judge`, and `--fallback-model`.
 
+- Evidence cards. The scout returns claims with the page and the quoted sentence each rests on, a new checker role opens every page before writing, and only confirmed cards reach the writer. `--model-checker` picks its model.
+- Research deliverables link each key point to its source, list the cited cards with their quoted sentences, and say under the title how many key points rest on a checked source.
+- Links in a research deliverable that do not point at a confirmed page are reduced to plain text before the file is written.
+- The checker has its own station on the console, where the last batch of cards flips to pass, fail, or unconfirmed. The task panel shows the score as a three-part ring.
+- A draft over the length limit is sent back for trimming before it is judged, so no round is spent finding out it was too long.
+
 ### Changed
 
+- The judge answers yes or no per checklist item, per key point, and on two readability questions; the score is computed from those answers. It no longer names its own numbers, and for research it no longer needs web access.
+- Checkpoints written by 0.1.0-era builds are ignored: an interrupted task from before the upgrade starts over.
+- Missing facts go back to the scout only when the checklist or the evidence fell short, not when the draft merely read badly.
+- Notes the judge left on a draft that passed are listed at the end of the deliverable.
 - A revision that gains fewer than three points ends the task with its best draft instead of another round.
 - Text is sharper: the full-screen scanline overlay, the glow behind text, and the background blur are gone. Secondary text has more contrast.
 

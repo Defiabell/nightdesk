@@ -7,15 +7,19 @@ English | [简体中文](README.zh-CN.md)
 
 Queue research and drafting tasks before you leave, read one-minute answers when you are back.
 
-Nightdesk runs each task through four headless [Claude Code](https://docs.claude.com/en/docs/claude-code) agents. A guard decides whether the task is safe to take, a scout searches the web, a writer produces the document, and a judge scores it against a checklist. Drafts under 90 points go back to the writer with the judge's notes. A local console shows the line working in real time.
+Nightdesk runs each task through a line of headless [Claude Code](https://docs.claude.com/en/docs/claude-code) agents. A guard decides whether the task is safe to take. A scout searches the web and brings back evidence cards: one claim, the page it came from, and the sentence on that page it rests on. A checker opens every page before anything is written. A writer produces the document from the cards that held up, and a judge goes through it item by item. Drafts under 90 points go back to the writer with the judge's notes. A local console shows the line working in real time.
 
-![The console, showing tasks moving through guard, scout, writer and judge](docs/console.png)
+![The console, showing tasks moving through guard, scout, checker, writer and judge](docs/console.png)
+
+![The line at work: cards flip as the checker confirms them, drafts go back from the judge](docs/pipeline.gif)
 
 > **The console and all prompts are in Chinese**, and so are the documents it writes. An English locale is not there yet.
 
 ## What you get
 
 Every task ends as one Markdown file with a fixed shape: an answer in one to three sentences, at most five key points, next steps, what could not be confirmed, and an appendix with the evidence. The part before the appendix is capped at 350 characters. A draft that runs over scores zero on readability, whatever the judge thought of it.
+
+For research, each key point links to its source, and the file ends with the cards it cited: the claim, and the sentence from the page that backs it. A line under the title says how many key points rest on a checked source, so you know how much re-checking is left for you before you read anything else.
 
 ![A finished deliverable in the reading view](docs/reading.png)
 
@@ -24,8 +28,8 @@ When the queue empties, Nightdesk writes a brief that lists every task with its 
 ## What it will not do
 
 - **It only reads.** No agent can write files, run commands, or use MCP servers. Tasks that need to send, merge, deploy, delete, or pay are refused by the guard.
-- **A score is not correctness.** The judge is a model checking a draft against a checklist. It opens sources and it catches a lot, and it can still be wrong.
-- **It is not cheap for research.** See the numbers below.
+- **A score is not correctness.** A checked card means a model opened the page and found the sentence there. It does not mean the page is right, and the checker can still be wrong.
+- **It does not make data exist.** A broad question with no solid public numbers behind it comes back marked for your review, with the gaps spelled out. See the numbers below.
 
 ## When things go wrong overnight
 
@@ -73,7 +77,8 @@ flowchart LR
     Q[queue] --> G[guard]
     G -- refused --> X[rejected]
     G --> S[scout]
-    S --> W[writer]
+    S --> C[checker]
+    C --> W[writer]
     W --> J[judge]
     J -- "below 90: notes" --> W
     J -- "missing facts" --> S
@@ -82,10 +87,13 @@ flowchart LR
 ```
 
 1. **Guard** reads the task and answers three things: can this be done by reading and writing a document only, is it research or local drafting or both, and what two to four checks would tell a finished answer from an unfinished one.
-2. **Scout** searches and reads the web and returns notes with URLs and dates. Skipped for tasks that only need local files.
-3. **Writer** produces the deliverable from the notes, or from files in the workspace for local tasks.
-4. **Judge** scores the draft out of 100: the checklist (50), evidence that holds up when opened (30), and readability (20). It also lists what is wrong and what facts are still missing.
-5. Below the pass line, missing facts go back to the scout and the notes go back to the writer. After three rounds, or as soon as the score stops rising, the best draft ships anyway, marked as needing your review, with the unresolved notes at the bottom.
+2. **Scout** searches and reads the web and returns evidence cards. A card is one claim, the address of the page, its date, and one sentence quoted from the page. Something seen only in a search snippet does not get a card. Skipped for tasks that only need local files.
+3. **Checker** opens the page behind every card and answers one question per card: does the page say this. Cards that fail are dropped, cards it could not open are passed on as unconfirmed. It has its own station on the console, where each card flips to pass, fail, or unconfirmed.
+4. **Writer** produces the deliverable from the cards that passed and cites them by number, or works from files in the workspace for local tasks. A draft over the length limit goes straight back to be trimmed, before the judge is paid to point it out.
+5. **Judge** answers yes or no per item, and the score out of 100 is worked out from those answers: the share of checklist items met (50), the share of key points that rest on a source (30), and two readability questions (20). For anything from the web, "rests on a source" means the point cites a card the checker confirmed and the judge agrees the card says it. The judge also lists what is wrong and what facts are still missing.
+6. Below the pass line, the notes go back to the writer, and missing facts go back to the scout when the shortfall was in the checklist or the evidence rather than in how the draft reads. A point its source does not support is rewritten to what the source says, removed, or moved to the unconfirmed section. After three rounds, or as soon as the score stops rising, the best draft ships anyway, marked as needing your review, with the unresolved notes at the bottom. A draft that passes with notes against it lists them too.
+
+Why cards instead of notes: Claude Code's web fetch hands the calling model a summary of the page, not the page. Notes written from a summary, turned into a draft, then compared with a different summary of the same page will rarely match exactly. A quoted sentence survives all three steps.
 
 Everything the console shows is rebuilt from an append-only event log, so restarting the server loses nothing that finished.
 
@@ -97,9 +105,10 @@ The design rule: **no agent holds private files and a way out at the same time.*
 |---|---|---|
 | Guard | none | empty temp directory |
 | Scout | `WebSearch`, `WebFetch` | empty temp directory |
+| Checker | `WebFetch` | empty temp directory |
 | Writer, research task | none | empty temp directory |
 | Writer, local task | `Read`, `Grep`, `Glob` | your workspace |
-| Judge, research task | `WebSearch`, `WebFetch` | empty temp directory |
+| Judge, research task | none | empty temp directory |
 | Judge, local task | `Read`, `Grep`, `Glob` | your workspace |
 
 Agents are started with `--tools` restricted to the list above, `--strict-mcp-config` with no servers, and the default permission mode, so anything not listed is denied. They load no user or project settings, so hooks and settings in the workspace's own `.claude/` directory are not run.
@@ -112,29 +121,40 @@ The console binds to `127.0.0.1` only. It rejects requests whose `Host` or `Orig
 
 Two things to know before pointing it at a directory:
 
-- By default deliverables, the event log, and task checkpoints are written inside the workspace, so a later local task can read earlier deliverables and research notes, including ones built from web pages. Point `--out` and `--data` somewhere else to keep them apart.
-- A task that mixes web research with local files hands web-derived notes to an agent that can read your files. That agent has no network access, but its output is a document you will read. Treat links in such a document with the care you would give any link.
+- By default deliverables, the event log, and task checkpoints are written inside the workspace, so a later local task can read earlier deliverables and evidence cards, including ones built from web pages. Point `--out` and `--data` somewhere else to keep them apart.
+- A task that mixes web research with local files hands web-derived text to an agent that can read your files. That agent has no network access, and it is given the words of each card without its address. Before a research deliverable is written to disk, every link that does not point at a page the checker confirmed is reduced to plain text, so file contents cannot leave inside a link you might click.
 
 More in [SECURITY.md](SECURITY.md).
 
 ## Cost and quality, measured
 
-These are the first seven real tasks run through it with Claude Sonnet. Costs are what the Claude Code CLI reports, which is the API list-price equivalent.
+Real tasks on Claude Sonnet, with a small model (`--model-guard haiku --model-checker haiku`) for the guard and the checker. Costs are what the Claude Code CLI reports, which is the API list-price equivalent.
 
-| Tasks | Result | Time | Cost per task |
+The same six research questions were run on 0.1.0, which passed free-form notes between agents and let the judge name its own scores, and again with evidence cards:
+
+| Research question | 0.1.0 | With evidence cards |
+|---|---|---|
+| Best time of day to post on a social platform | 86, needs review, $1.05 | 100, ready, $0.73 |
+| Posting frequency and follower growth | 85, needs review, $1.08 | 100, ready, $0.14 |
+| What raises an account's reach | 87, needs review, $1.48 | 100, ready, $0.30 |
+| Limits of headless Claude Code in unattended pipelines | 86, needs review, $2.60 | 94, ready, $0.76 |
+| Which content niches pay off fastest | 78, needs review, $1.24 | 83, needs review, $0.76 |
+| Popular game genres and who plays them | 77, needs review, $1.61 | 76, needs review, $0.86 |
+
+Four of six now come back ready to use, where none did, in 2 to 7 minutes instead of 7 to 14. The two that stay below the line are broad questions the web does not answer with comparable numbers; their deliverables say which comparisons could not be made. Scores are not on the same scale across the two columns, since the judge used to name its numbers and they are now computed from yes-or-no answers. The pass or fail outcome and the cost are the comparable parts. Six tasks is a small sample, and these runs were made while the feature was being built: the second and fourth rows are from the final build, the others from builds one or two prompt fixes earlier.
+
+| Other tasks | Result | Time | Cost |
 |---|---|---|---|
-| 1 asked to push code | refused by the guard | under 10 seconds | $0.01 |
-| 1 local drafting | 92, ready to use | 2 minutes | $0.82 |
-| 5 web research | 78 to 87, needs review | 7 to 14 minutes | $1.05 to $2.60 |
-
-None of the five research tasks reached 90 in three rounds. The usual blocker was the judge opening a source and finding it did not quite say what the draft said, or that a number had only been seen in a search snippet. That is the pipeline doing its job, and it also means the "ready to use" lane is narrow for research. Lower the bar with `--pass` if you prefer more drafts in that lane.
+| Asked to push code | refused by the guard | under 10 seconds | $0.01 |
+| Local drafting from two source files | 90, ready to use | 3 minutes | $0.28 |
 
 ## Options
 
 ```
 nightdesk serve [--workspace DIR] [--out DIR] [--data DIR] [--port 8791]
                 [--workers 3] [--pass 90] [--rounds 3] [--task-budget USD] [--budget USD]
-                [--model sonnet] [--model-guard M] [--model-scout M] [--model-writer M] [--model-judge M]
+                [--model sonnet] [--model-guard M] [--model-scout M] [--model-checker M]
+                [--model-writer M] [--model-judge M]
                 [--fallback-model M] [--claude-bin claude]
 nightdesk add [--workspace DIR] [--data DIR] TEXT
 ```
@@ -150,7 +170,7 @@ nightdesk add [--workspace DIR] [--data DIR] TEXT
 | `--task-budget` | none | Dollars one task may cost before it ships its best draft |
 | `--budget` | none | Dollars one run may cost before the whole line pauses |
 | `--model` | `sonnet` | Passed to `claude --model` for every role |
-| `--model-guard`, `-scout`, `-writer`, `-judge` | `--model` | A different model for one role, for example a small one for the guard |
+| `--model-guard`, `-scout`, `-checker`, `-writer`, `-judge` | `--model` | A different model for one role, for example a small one for the guard and the checker |
 | `--fallback-model` | none | Passed to `claude --fallback-model`, used when the main model is overloaded |
 
 Costs are what the CLI reports, the API list-price equivalent. On a subscription the budgets are a relative brake, not a bill.

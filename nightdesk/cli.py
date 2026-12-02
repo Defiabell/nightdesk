@@ -14,7 +14,7 @@ from .pipeline import Pipeline
 from .server import make_server
 from .store import Store
 
-ROLES = ("guard", "scout", "writer", "judge")
+ROLES = ("guard", "scout", "checker", "writer", "judge")
 
 
 @dataclass
