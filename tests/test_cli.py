@@ -84,6 +84,11 @@ class Cli(unittest.TestCase):
             self.assertEqual(code, 2, flags)
         self.assertEqual(os.listdir(self.tmp), [])
 
+    def test_budgets_cannot_be_negative(self):
+        for flags in (["--task-budget", "-1"], ["--budget", "-0.5"]):
+            code, _ = self.run_cli("serve", "--workspace", self.tmp, "--claude-bin", FAKE, *flags)
+            self.assertEqual(code, 2, flags)
+
     def test_version(self):
         code, out = self.run_cli("--version")
         self.assertEqual((code, out.strip()), (0, f"nightdesk {__version__}"))

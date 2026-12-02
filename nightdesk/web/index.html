@@ -226,6 +226,10 @@ a{color:inherit}
 .band-strip{position:absolute;right:22px;bottom:12px;z-index:8;font-size:12px;padding:4px 14px;border-radius:999px;
   color:var(--hot-hi);background:color-mix(in srgb,var(--hot) 14%,var(--bg));border:1px solid color-mix(in srgb,var(--hot) 50%,transparent);white-space:nowrap}
 .band-strip[hidden]{display:none}
+.band-strip.hold{right:auto;left:22px;color:var(--warn-hi);background:color-mix(in srgb,var(--warn) 12%,var(--bg));border-color:color-mix(in srgb,var(--warn) 50%,transparent)}
+.retry{margin-top:8px;padding:6px 14px;border-radius:8px;border:1px solid var(--neon);background:var(--neon-lo);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer}
+.retry:hover:not(:disabled){background:color-mix(in srgb,var(--neon) 24%,transparent)}
+.retry:disabled{opacity:.5;cursor:default}
 .band.stale .station,.band.stale .dock{filter:saturate(.25);opacity:.55}
 .dawn-banner{position:absolute;left:50%;top:50%;z-index:9;transform:translate(-50%,-50%);display:flex;align-items:center;gap:22px;padding:22px 28px;border-radius:16px;
   background:linear-gradient(120deg,var(--surface-hi),color-mix(in srgb,var(--neon) 28%,var(--surface)));box-shadow:0 30px 90px color-mix(in srgb,var(--shade) 60%,transparent),0 0 60px color-mix(in srgb,var(--neon) 35%,transparent);
@@ -671,6 +675,7 @@ a.res:hover{filter:brightness(1.12)}
     <svg id="fx"></svg>
     <div class="band-overlay" id="bandOverlay" hidden></div>
     <div class="band-strip" id="bandStrip" hidden></div>
+    <div class="band-strip hold" id="holdStrip" hidden></div>
     <div class="dawn-banner" id="dawnBanner" hidden></div>
   </section>
 
@@ -768,6 +773,7 @@ const S = {
   st: {}, rework: 0, refill: 0, judged: 0, scoreSum: 0, lastScore: null, lastDone: null,
   conn: 'connecting', err: '', loaded: false, downSince: null, srvNow: null, at: 0, rate: 1,
   pin: null, auto: null, autoAt: 0, log: [], logDirty: [],
+  hold: null, over: null,  // waiting for quota until <ts>; paused on the run budget
 };
 for (const s of STAGES) S.st[s] = {enter: 0, done: 0, ms: 0, tools: 0, last: null};
 
@@ -818,6 +824,30 @@ function apply(e, live) {
       if (live && where) fx.flash(where);
       break;
     }
+    case 'task_resume': {
+      t.restarts++; t.stage = null; t.touch = e.ts;
+      ln.cls = 'stage'; ln.s = '续跑'; ln.m = '服务重启，从上次做完的那一步接着做';
+      break;
+    }
+    case 'task_retry': {
+      t.status = 'queued'; t.loc = 'queue'; t.stage = null; t.doneReason = null; t.doneTs = null; t.doneCost = null; t.touch = e.ts;
+      if (S.lastDone === t.id) S.lastDone = null;
+      ln.cls = 'stage'; ln.s = '重跑'; ln.m = '从上次做完的那一步接着做';
+      follow(t, live, true);
+      break;
+    }
+    case 'quota_wait': {
+      S.hold = +e.until || null;
+      ln.cls = 'below'; ln.s = '额度'; ln.m = '用量到上限，整条线暂停' + (S.hold ? '，' + fmtClock(S.hold).slice(0, 5) + ' 再试' : '');
+      break;
+    }
+    case 'quota_resume': { S.hold = null; ln.cls = 'ok'; ln.s = '额度'; ln.m = '额度恢复，接着做'; break; }
+    case 'budget_pause': {
+      S.over = {spent: +e.spent || 0, budget: +e.budget || 0};
+      ln.cls = 'below'; ln.s = '预算'; ln.m = '这次已花 ' + money(S.over.spent) + '，到了预算 ' + money(S.over.budget) + '，整条线暂停';
+      break;
+    }
+    case 'budget_resume': { S.over = null; ln.cls = 'ok'; ln.s = '预算'; ln.m = '服务重启，预算重新计，接着做'; break; }
     case 'stage_start': {
       const st = STAGES.includes(e.stage) ? e.stage : null; if (!st) return;
       const from = t.loc;
@@ -1211,6 +1241,10 @@ function renderBand(force) {
   if (S.loaded && S.conn === 'down') { sp.hidden = false; sp.dataset.since = S.downSince / 1000; }
   else sp.hidden = true;
   band.classList.toggle('stale', S.loaded && S.conn === 'down');
+  const hs = $('#holdStrip'), waiting = S.hold && S.hold > nowSec();
+  hs.hidden = !(S.over || waiting) || !sp.hidden;
+  if (S.over) setT(hs, '已到预算 ' + money(S.over.budget) + '，暂停中 · 调高 --budget 重启后从断点继续');
+  else if (waiting) setT(hs, '用量到上限，等额度 · ' + fmtClock(S.hold).slice(0, 5) + ' 再试，做到一半的不会丢');
 }
 
 function focusId() { return S.pin || S.auto; }
@@ -1296,7 +1330,7 @@ function renderFocus() {
   const cost = t.doneCost != null ? t.doneCost : t.cost;
   h += '<div class="f-meta">' + (t.kind ? '<span>' + esc(KIND[t.kind] || t.kind) + '</span>' : '') +
     (t.startTs ? '<span>' + (t.doneTs ? '用时 ' + fmtDur(t.doneTs - t.startTs) : '已用 <span data-since="' + t.startTs + '"></span>') + '</span>' : '<span>排队 <span data-since="' + (t.addedTs || '') + '"></span></span>') +
-    '<span>' + money(cost) + '</span><span>工具 ' + t.toolN + ' 次</span>' + (t.restarts ? '<span style="color:#ff8fb4">重启 ×' + t.restarts + '</span>' : '') + '</div>';
+    '<span>' + money(cost) + '</span><span>工具 ' + t.toolN + ' 次</span>' + (t.restarts ? '<span style="color:var(--hot-hi)">重启 ×' + t.restarts + '</span>' : '') + '</div>';
   if (t.status === 'rejected') {
     h += '<div class="f-sec"><h5>拦下理由</h5><div class="f-block">' + esc(t.doneReason || t.reason || '未给出理由') + '</div></div>';
   }
@@ -1316,7 +1350,8 @@ function renderFocus() {
   }
   if (t.status === 'passed' || t.status === 'below' || t.status === 'failed') {
     h += '<div class="f-sec"><h5>结果</h5><div class="f-result">';
-    if (t.status === 'failed') h += '<div class="f-block">' + esc(t.doneReason || '出错，未给出原因') + '</div>';
+    if (t.status === 'failed') h += '<div class="f-block">' + esc(t.doneReason || '出错，未给出原因') + '</div>' +
+      '<button type="button" class="retry" data-retry="' + esc(t.id) + '">从断点重跑</button>';
     else {
       if (t.doneReason) h += '<p class="why">' + esc(t.doneReason) + '</p>';
       if (t.answer) h += '<p class="f-answer">' + esc(t.answer) + '</p>';
@@ -1417,7 +1452,17 @@ $('#archView').addEventListener('click', () => { S.showArch = !S.showArch; S.pin
 $('#pinBtn').addEventListener('click', () => { S.pin = null; render(); });
 $('#qList').addEventListener('click', e => { const q = e.target.closest('.qitem'); if (q) pinTask(q.dataset.id); });
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 3200); }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
+  const r = e.target.closest('button[data-retry]');
+  if (r) {
+    if (MOCK) { toast('模拟模式不能重跑'); return; }
+    r.disabled = true;
+    try {
+      const res = await fetch('/api/retry', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({task: r.dataset.retry})});
+      toast(res.ok ? '已放回流水线，从上次做完的那一步接着做' : '这个任务现在不能重跑');
+    } catch (err) { toast('重跑没成功：连不上夜班服务'); }
+    return;
+  }
   const a = e.target.closest('a[data-file]');
   if (a && MOCK) { e.preventDefault(); toast('模拟模式没有真实文件。接上后端时这里打开 ' + fileUrl(a.dataset.file)); }
 });

@@ -109,6 +109,16 @@ class Server(LineCase):
         self.assertIn("frame-ancestors 'none'", csp)
         self.assertNotIn("unsafe-inline'; script", csp)
 
+    def test_retry_only_takes_tasks_that_failed(self):
+        self.post("/api/tasks", {"text": "调研一个问题 [flaky]"})
+        self.assertEqual(self.wait_done("t1")["status"], "failed")
+        res, _ = self.post("/api/retry", {"task": "t1"})
+        self.assertEqual(res.status, 200)
+        res, _ = self.post("/api/retry", {"task": "t1"})
+        self.assertEqual(res.status, 409, "a second click while it is running must not start it twice")
+        res, _ = self.post("/api/retry", {"task": "../t1"})
+        self.assertEqual(res.status, 409)
+
     def test_every_skin_the_picker_offers_is_served_and_complete(self):
         res, js = self.request("GET", "/static/skin.js")
         self.assertTrue(res.getheader("Content-Type").startswith("text/javascript"))

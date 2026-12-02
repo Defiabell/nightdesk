@@ -26,7 +26,14 @@ When the queue empties, Nightdesk writes a brief that lists every task with its 
 - **It only reads.** No agent can write files, run commands, or use MCP servers. Tasks that need to send, merge, deploy, delete, or pay are refused by the guard.
 - **A score is not correctness.** The judge is a model checking a draft against a checklist. It opens sources and it catches a lot, and it can still be wrong.
 - **It is not cheap for research.** See the numbers below.
-- **It does not resume.** A task interrupted by a restart starts over, and is paid for again.
+
+## When things go wrong overnight
+
+- **Out of quota.** When Claude Code reports a usage limit, the whole line waits for the reset and then carries on. Nothing is marked failed, and the console shows when work resumes.
+- **Restarts.** Every finished stage is checkpointed. After a restart, tasks continue from the last finished stage instead of starting over.
+- **Failures.** A failed task keeps its checkpoint. The console has a button to retry it from there.
+- **Runaway cost.** `--task-budget` stops revising a task once it has cost that much and ships the best draft. `--budget` pauses the whole line once a run has cost that much.
+- **Rounds that change nothing.** If a revision gains fewer than three points, the task ships its best draft instead of paying for another round.
 
 ## Quick start
 
@@ -78,7 +85,7 @@ flowchart LR
 2. **Scout** searches and reads the web and returns notes with URLs and dates. Skipped for tasks that only need local files.
 3. **Writer** produces the deliverable from the notes, or from files in the workspace for local tasks.
 4. **Judge** scores the draft out of 100: the checklist (50), evidence that holds up when opened (30), and readability (20). It also lists what is wrong and what facts are still missing.
-5. Below the pass line, missing facts go back to the scout and the notes go back to the writer. After three rounds the best draft ships anyway, marked as needing your review, with the unresolved notes at the bottom.
+5. Below the pass line, missing facts go back to the scout and the notes go back to the writer. After three rounds, or as soon as the score stops rising, the best draft ships anyway, marked as needing your review, with the unresolved notes at the bottom.
 
 Everything the console shows is rebuilt from an append-only event log, so restarting the server loses nothing that finished.
 
@@ -95,7 +102,7 @@ The design rule: **no agent holds private files and a way out at the same time.*
 | Judge, research task | `WebSearch`, `WebFetch` | empty temp directory |
 | Judge, local task | `Read`, `Grep`, `Glob` | your workspace |
 
-Agents are started with `--tools` restricted to the list above, `--strict-mcp-config` with no servers, and the default permission mode, so anything not listed is denied. They load no settings files, so hooks and settings in the workspace's own `.claude/` directory are not run.
+Agents are started with `--tools` restricted to the list above, `--strict-mcp-config` with no servers, and the default permission mode, so anything not listed is denied. They load no user or project settings, so hooks and settings in the workspace's own `.claude/` directory are not run.
 
 Claude Code's read tools are not limited to the directory an agent starts in. Local agents therefore run behind a hook, [`nightdesk/pathguard.py`](nightdesk/pathguard.py), that refuses any `Read`, `Grep`, or `Glob` whose path resolves outside the workspace, symlinks included.
 
@@ -105,7 +112,7 @@ The console binds to `127.0.0.1` only. It rejects requests whose `Host` or `Orig
 
 Two things to know before pointing it at a directory:
 
-- By default deliverables and the event log are written inside the workspace, so a later local task can read earlier deliverables, including ones built from web pages. Point `--out` and `--data` somewhere else to keep them apart.
+- By default deliverables, the event log, and task checkpoints are written inside the workspace, so a later local task can read earlier deliverables and research notes, including ones built from web pages. Point `--out` and `--data` somewhere else to keep them apart.
 - A task that mixes web research with local files hands web-derived notes to an agent that can read your files. That agent has no network access, but its output is a document you will read. Treat links in such a document with the care you would give any link.
 
 More in [SECURITY.md](SECURITY.md).
@@ -126,7 +133,9 @@ None of the five research tasks reached 90 in three rounds. The usual blocker wa
 
 ```
 nightdesk serve [--workspace DIR] [--out DIR] [--data DIR] [--port 8791]
-                [--workers 3] [--pass 90] [--rounds 3] [--model sonnet] [--claude-bin claude]
+                [--workers 3] [--pass 90] [--rounds 3] [--task-budget USD] [--budget USD]
+                [--model sonnet] [--model-guard M] [--model-scout M] [--model-writer M] [--model-judge M]
+                [--fallback-model M] [--claude-bin claude]
 nightdesk add [--workspace DIR] [--data DIR] TEXT
 ```
 
@@ -134,11 +143,17 @@ nightdesk add [--workspace DIR] [--data DIR] TEXT
 |---|---|---|
 | `--workspace` | current directory | What local tasks may read |
 | `--out` | `<workspace>/nightdesk-out` | Where deliverables and briefs are written |
-| `--data` | `<workspace>/.nightdesk` | Event log and inbox file |
+| `--data` | `<workspace>/.nightdesk` | Event log, inbox file, task checkpoints |
 | `--workers` | 3 | Tasks handled at the same time |
 | `--pass` | 90 | Score a draft needs to count as ready |
 | `--rounds` | 3 | Most times the judge reviews one task |
+| `--task-budget` | none | Dollars one task may cost before it ships its best draft |
+| `--budget` | none | Dollars one run may cost before the whole line pauses |
 | `--model` | `sonnet` | Passed to `claude --model` for every role |
+| `--model-guard`, `-scout`, `-writer`, `-judge` | `--model` | A different model for one role, for example a small one for the guard |
+| `--fallback-model` | none | Passed to `claude --fallback-model`, used when the main model is overloaded |
+
+Costs are what the CLI reports, the API list-price equivalent. On a subscription the budgets are a relative brake, not a bill.
 
 ## Development
 

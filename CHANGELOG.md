@@ -8,9 +8,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Six skins for the console and the reading view (neon, sunset, terminal, midnight, amber, paper), with a picker next to the clock. The choice is remembered in the browser; `?skin=<name>` shows one without saving it.
 
+- The line waits out a usage limit instead of failing every queued task, and the console shows when work resumes.
+- Stage checkpoints: a restart continues each task from its last finished stage, and what it already cost still counts.
+- Retry for failed tasks, from the console or `POST /api/retry`, continuing from the checkpoint.
+- `--task-budget` and `--budget`.
+- `--model-guard`, `--model-scout`, `--model-writer`, `--model-judge`, and `--fallback-model`.
+
 ### Changed
 
+- A revision that gains fewer than three points ends the task with its best draft instead of another round.
 - Text is sharper: the full-screen scanline overlay, the glow behind text, and the background blur are gone. Secondary text has more contrast.
+
+### Fixed
+
+- A relative `--claude-bin` path was not found once agents started in their own directories.
 
 ## [0.1.0] - 2026-12-03
 

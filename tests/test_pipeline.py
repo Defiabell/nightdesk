@@ -99,12 +99,21 @@ class Line(LineCase):
         self.assertAlmostEqual(done["cost"], 0.07)
 
     def test_out_of_rounds_ships_the_best_draft_marked_as_needing_review(self):
-        task, done = self.run_task("调研一个问题 [never]")
+        task, done = self.run_task("调研一个问题 [climb]")
         self.assertEqual(done["status"], "below")
-        self.assertEqual(len(self.events("score")), self.cfg.rounds)
-        self.assertEqual(done["score"], 70)
+        self.assertEqual([e["score"] for e in self.events("score")], [70, 75, 80])
+        self.assertEqual(done["score"], 80, "the best draft ships, not the first")
         with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
             self.assertIn("没解决的审稿意见", f.read())
+
+    def test_score_that_stops_rising_ends_the_task_early(self):
+        self.cfg.rounds = 5
+        task, done = self.run_task("调研一个问题 [never]")
+        self.assertEqual([e["score"] for e in self.events("score")], [70, 70], "a third round would be paid for and change nothing")
+        self.assertEqual(done["status"], "below")
+        self.assertIn("提前交稿", done["reason"])
+        with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
+            self.assertIn("提前交稿", f.read(), "the reader must be told why it stopped")
 
     def test_overlong_draft_scores_zero_on_readability_whatever_the_judge_said(self):
         task, done = self.run_task("写点什么 [local] [long]")
@@ -121,7 +130,7 @@ class Line(LineCase):
         self.assertEqual(os.listdir(self.tmp).count("out"), 0, "a rejected task writes nothing")
 
     def test_judge_that_answers_in_prose_is_asked_again(self):
-        task, done = self.run_task("调研一个问题 [badjson] [never]")
+        task, done = self.run_task("调研一个问题 [badjson] [climb]")
         self.assertEqual(done["status"], "below")
         judge = [c for c in self.calls() if c["role"] == "judge"]
         self.assertEqual(len(judge), self.cfg.rounds * 2, "each round: one prose answer, one retry")
@@ -191,8 +200,24 @@ class Restart(LineCase):
         store, pipe = self.start()
         done = self.wait_done(task, store)
         self.assertEqual(done["status"], "passed")
-        self.assertEqual([e["task"] for e in self.events("task_restart", store)], [task])
+        self.assertEqual([e["task"] for e in self.events("task_resume", store)], [task])
+        self.assertEqual([c["role"] for c in self.calls()].count("guard"), 1, "the guard's verdict was paid for once; reuse it")
+        self.assertAlmostEqual(done["cost"], 0.07, msg="what was spent before the restart still counts")
+        self.assertEqual(os.listdir(os.path.join(self.cfg.data, "tasks")), [], "a finished task leaves no checkpoint behind")
         self.assertEqual(pipe.add("下一个"), "t2", "task ids continue after a restart")
+
+    def test_task_cut_off_before_its_first_checkpoint_starts_over(self):
+        task = self.pipe.add("调研一个问题 [crash]")
+        self.wait_done(task)
+        self.pipe.stop()
+        self.store.close()
+        with open(self.store.path, encoding="utf-8") as f:
+            kept = [line for line in f if '"task_done"' not in line]  # as if the server died before the guard answered
+        with open(self.store.path, "w", encoding="utf-8") as f:
+            f.write("".join(kept).replace("[crash]", ""))
+        store, _ = self.start()
+        self.assertEqual(self.wait_done(task, store)["status"], "passed")
+        self.assertEqual([e["task"] for e in self.events("task_restart", store)], [task])
 
     def test_truncated_last_line_in_the_log_does_not_block_startup(self):
         self.run_task("调研一个问题")
@@ -209,6 +234,110 @@ class Restart(LineCase):
         self.addCleanup(reloaded.close)
         self.assertIn(task, [e["task"] for e in self.events("task_added", reloaded)],
                       "the first event after a torn line must survive the next reload")
+
+
+class Overnight(LineCase):
+    """Things that go wrong while nobody is watching."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("QUOTA_MIN_WAIT", 0.3), ("QUOTA_BLIND_WAIT", 0.3)):
+            self.addCleanup(setattr, pipeline, name, getattr(pipeline, name))
+            setattr(pipeline, name, value)
+
+    def test_usage_limit_pauses_the_line_instead_of_failing_the_task(self):
+        t0 = time.time()
+        task, done = self.run_task("调研一个问题 [limit]")
+        self.assertEqual(done["status"], "passed", "running out of quota at 3am must not turn the queue into failures")
+        (wait,) = self.events("quota_wait")
+        self.assertGreater(wait["until"], t0, "the console needs to know when work resumes")
+        self.assertEqual(len(self.events("quota_resume")), 1)
+        roles = [c["role"] for c in self.calls()]
+        self.assertEqual(roles[:3], ["guard", "scout", "scout"], "the stage that hit the limit is asked again, nothing else is redone")
+
+    def test_usage_limit_reported_only_in_words_is_still_a_pause(self):
+        task, done = self.run_task("调研一个问题 [limitwords]")
+        self.assertEqual(done["status"], "passed")
+        self.assertEqual(len(self.events("quota_wait")), 1)
+
+    def test_nobody_starts_work_while_the_line_is_waiting_for_quota(self):
+        pipeline.QUOTA_MIN_WAIT = 1.5
+        first = self.pipe.add("调研一个问题 [limit]")
+        deadline = time.time() + 10
+        while not self.events("quota_wait") and time.time() < deadline:
+            time.sleep(0.02)
+        before = len(self.calls())
+        second = self.pipe.add("另一个问题")
+        time.sleep(0.6)
+        self.assertEqual(len(self.calls()), before, "a task added during the pause must wait too")
+        self.assertEqual(self.wait_done(first)["status"], "passed")
+        self.assertEqual(self.wait_done(second)["status"], "passed")
+
+    def test_failed_task_can_be_retried_from_its_checkpoint(self):
+        task, done = self.run_task("调研一个问题 [flaky]")
+        self.assertEqual(done["status"], "failed")
+        self.assertTrue(self.pipe.retry(task))
+        deadline = time.time() + 30
+        while len(self.events("task_done")) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        again = self.events("task_done")[-1]
+        self.assertEqual((again["task"], again["status"]), (task, "passed"))
+        roles = [c["role"] for c in self.calls()]
+        self.assertEqual((roles.count("guard"), roles.count("scout")), (1, 2),
+                         "guard and first research were already paid for; only the second-round lookup is new")
+        self.assertFalse(self.pipe.retry(task), "a task that is not failed has nothing to retry")
+        self.assertFalse(self.pipe.retry("t999"))
+        self.assertFalse(self.pipe.retry("../../etc/passwd"))
+
+    def test_retried_task_is_remembered_across_a_restart(self):
+        task, _ = self.run_task("调研一个问题 [flaky]")
+        self.pipe.stop()
+        self.store.close()
+        store, pipe = self.start()
+        self.assertEqual(self.events("task_resume", store) + self.events("task_restart", store), [], "a failed task stays failed until asked")
+        self.assertTrue(pipe.retry(task), "the retry button must still work the next morning")
+        deadline = time.time() + 30
+        while len(self.events("task_done", store)) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.events("task_done", store)[-1]["status"], "passed")
+
+    def test_task_budget_ships_the_best_draft_instead_of_another_round(self):
+        self.cfg.task_budget = 0.03  # the fake charges 0.01 a call: guard, scout, writer, judge already exceed it
+        task, done = self.run_task("调研一个问题 [climb]")
+        self.assertEqual(len(self.events("score")), 1)
+        self.assertEqual(done["status"], "below")
+        self.assertIn("预算", done["reason"])
+        self.assertTrue(done["file"], "over budget still hands over what it has")
+        for c in self.calls():
+            self.assertEqual(c["argv"][c["argv"].index("--max-budget-usd") + 1], "0.03", "one runaway call must not outspend the task")
+
+    def test_run_budget_pauses_the_line_and_a_restart_continues(self):
+        self.cfg.budget = 0.02
+        task = self.pipe.add("调研一个问题")
+        deadline = time.time() + 10
+        while not self.events("budget_pause") and time.time() < deadline:
+            time.sleep(0.05)
+        (pause,) = self.events("budget_pause")
+        self.assertEqual(pause["budget"], 0.02)
+        time.sleep(0.5)
+        self.assertEqual([c["role"] for c in self.calls()], ["guard", "scout"], "nothing more is bought once the budget is gone")
+        self.assertEqual(self.events("task_done"), [], "work that is paused is not failed")
+        self.pipe.stop()
+        self.store.close()
+        self.cfg.budget = 0
+        store, _ = self.start()
+        self.assertEqual(self.wait_done(task, store)["status"], "passed")
+        self.assertEqual(len(self.events("budget_resume", store)), 1, "the console must stop showing the pause")
+        self.assertEqual([c["role"] for c in self.calls()].count("scout"), 2, "first research came from the checkpoint")
+
+    def test_roles_can_run_on_different_models(self):
+        self.cfg.models = {"guard": "haiku", "judge": "opus"}
+        self.cfg.fallback_model = "sonnet-fallback"
+        self.run_task("调研一个问题")
+        models = {c["role"]: c["argv"][c["argv"].index("--model") + 1] for c in self.calls()}
+        self.assertEqual(models, {"guard": "haiku", "scout": "sonnet", "writer": "sonnet", "judge": "opus"})
+        for c in self.calls():
+            self.assertEqual(c["argv"][c["argv"].index("--fallback-model") + 1], "sonnet-fallback")
 
 
 class Housekeeping(LineCase):

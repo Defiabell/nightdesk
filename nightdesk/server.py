@@ -78,7 +78,7 @@ def make_handler(store, pipe, cfg):
         def do_POST(self):
             # Requiring a JSON content type makes cross-site form posts fail before they reach here.
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
-            if not self.local() or self.path not in ("/api/tasks", "/api/archive") or ctype != "application/json":
+            if not self.local() or self.path not in ("/api/tasks", "/api/archive", "/api/retry") or ctype != "application/json":
                 return self.send(403, "{}")
             try:
                 body = json.loads(self.rfile.read(max(0, min(int(self.headers.get("Content-Length") or 0), MAX_BODY))))
@@ -88,6 +88,9 @@ def make_handler(store, pipe, cfg):
                 return self.send(400, "{}")
             if self.path == "/api/archive":
                 return self.send(200, json.dumps({"ok": True, "n": pipe.archive(restore=bool(body.get("restore")))}))
+            if self.path == "/api/retry":
+                ok = pipe.retry(str(body.get("task") or ""))
+                return self.send(200 if ok else 409, json.dumps({"ok": ok}))
             task = pipe.add(str(body.get("text") or ""))
             self.send(200 if task else 400, json.dumps({"ok": bool(task), "task": task}))
 
