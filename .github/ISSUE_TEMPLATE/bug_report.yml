@@ -1,0 +1,26 @@
+name: Bug report
+description: Something does not work the way the README says
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got. Remove anything private from task text and file paths.
+    validations:
+      required: true
+  - type: textarea
+    id: events
+    attributes:
+      label: Events for the task
+      description: |
+        The lines for the affected task from `.nightdesk/events.jsonl`, e.g. `grep '"task": "t3"' .nightdesk/events.jsonl`.
+        These contain your task text and the judge's notes. Redact what you need to.
+      render: json
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Output of `nightdesk --version`, `claude --version`, `python3 --version`, and your OS.
+    validations:
+      required: true

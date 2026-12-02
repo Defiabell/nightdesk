@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.ruff_cache/
+
+# runtime state and output when nightdesk is run from a checkout
+.nightdesk/
+nightdesk-out/
+
+.DS_Store
+.env

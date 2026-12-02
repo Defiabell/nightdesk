@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nightdesk"
+dynamic = ["version"]
+description = "An unattended research-and-drafting pipeline on headless Claude Code, with a live console"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Defiabell" }]
+keywords = ["claude-code", "agents", "research", "pipeline", "llm-judge"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Defiabell/nightdesk"
+Issues = "https://github.com/Defiabell/nightdesk/issues"
+Changelog = "https://github.com/Defiabell/nightdesk/blob/main/CHANGELOG.md"
+
+[project.scripts]
+nightdesk = "nightdesk.cli:main"
+
+[tool.setuptools]
+packages = ["nightdesk"]
+
+[tool.setuptools.dynamic]
+version = { attr = "nightdesk.__version__" }
+
+[tool.setuptools.package-data]
+nightdesk = ["web/*.html", "web/*.js", "web/vendor/*.js"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+extend-exclude = ["nightdesk/web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = [
+  "E501",          # prompts are long Chinese strings, and CJK characters count double
+  "S603", "S607",  # launching the claude CLI is the whole point; arguments are built from fixed lists
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]

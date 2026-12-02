@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-03
+
+First public release.
+
+### Added
+
+- Four-role pipeline on headless Claude Code: guard, scout, writer, judge. Drafts scoring under the pass line go back with the judge's notes, and missing facts go back to the scout.
+- Per-role tool boundaries: no agent has both file access and web access, and none can write, run commands, or use MCP servers.
+- Path guard hook that keeps local agents' reads inside the workspace. Agents load no settings files, so a workspace's own hooks do not run.
+- Fixed deliverable format with a 350-character cap on the part before the appendix. Over the cap scores zero on readability.
+- Live console at `127.0.0.1:8791`, rebuilt from an append-only event log, with a built-in `?mock` mode that calls no model.
+- Reading view for deliverables and briefs, rendered under a strict Content Security Policy with an HTML allowlist.
+- Brief written when the queue empties, carrying each task's answer.
+- Archive and restore finished tasks from the console.
+- `nightdesk add` and an inbox file for queueing tasks without the browser.
+- Tasks interrupted by a shutdown are redone on the next start. A second copy on the same data directory or port exits without redoing anything.
+
+[Unreleased]: https://github.com/Defiabell/nightdesk/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Defiabell/nightdesk/releases/tag/v0.1.0
