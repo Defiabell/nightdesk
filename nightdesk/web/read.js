@@ -161,6 +161,7 @@
     return figs.filter((f) => f.rows.length >= 2);
   }
   const inline = (md) => safeHtml(md, true, true);
+  const short = (unit) => (unit.length <= 2 ? unit : "");  // a long unit is said once, in the caption, not beside every number
   const num = (r) => `<span class="n" data-n="${r.n}" data-as="${esc(r.text)}">${esc(r.text)}</span>`;
   const sources = (rows) => { const seen = new Set(); return rows.map((r) => inline(r.src)).filter((h) => h && !seen.has(h) && seen.add(h)).join(" "); };
   const caption = (f) => `<figcaption><b>${inline(f.title)}</b>${f.unit ? `<span class="unit">单位：${esc(f.unit)}</span>` : ""}<button type="button" class="replay" title="重播">↻</button></figcaption>`;
@@ -169,7 +170,7 @@
     const max = Math.max(...f.rows.map((r) => Math.abs(r.n))) || 1;
     return `<figure class="fig bar" data-fig>${caption(f)}<div class="bars">${f.rows.map((r, i) =>
       `<div class="brow${Math.abs(r.n) === max ? " top" : ""}${r.n < 0 ? " neg" : ""}" style="--w:${(Math.abs(r.n) / max) * 100}%;--i:${i}">
-        <span class="bl">${inline(r.label)}</span><span class="bt"><i></i></span><span class="bv">${num(r)}<small>${esc(f.unit)}</small></span><span class="bs">${inline(r.src)}</span></div>`).join("")}</div><div class="from">${sources(f.rows)}</div></figure>`;
+        <span class="bl">${inline(r.label)}</span><span class="bt"><i></i></span><span class="bv">${num(r)}<small>${esc(short(f.unit))}</small></span><span class="bs">${inline(r.src)}</span></div>`).join("")}</div><div class="from">${sources(f.rows)}</div></figure>`;
   }
   function lineFig(f) {
     const W = 560, H = 250, L = 34, R = 34, T = 40, B = 46, v = f.rows.map((r) => r.n);
@@ -194,7 +195,7 @@
       <circle class="hole" cx="21" cy="21" r="15.915"/>
       <g transform="rotate(-90 21 21)">${rows.map((r, i) => { const p = (r.n / sum) * 100, c = `<circle class="seg c${i % 8}" cx="21" cy="21" r="15.915" style="--p:${p};--i:${i};stroke-dashoffset:${-at}"/>`; at += p; return c; }).join("")}</g>
       <text class="pc" x="21" y="21.5">${Math.round((big.n / sum) * 100)}%</text><text class="pl" x="21" y="26.5">${esc(big.label.replace(/[*_`]/g, "").slice(0, 7))}</text>
-    </svg><ul class="legend">${rows.map((r, i) => `<li style="--i:${i}"><i class="c${i % 8}"></i><span>${inline(r.label)}</span><b>${num(r)}<small>${esc(f.unit)}</small></b><em>${f.unit === "%" ? "" : Math.round((r.n / sum) * 100) + "%"}</em><span class="bs">${inline(r.src)}</span></li>`).join("")}</ul></div><div class="from">${sources(f.rows)}</div></figure>`;
+    </svg><ul class="legend">${rows.map((r, i) => `<li style="--i:${i}"><i class="c${i % 8}"></i><span>${inline(r.label)}</span><b>${num(r)}<small>${esc(short(f.unit))}</small></b><em>${f.unit === "%" ? "" : Math.round((r.n / sum) * 100) + "%"}</em><span class="bs">${inline(r.src)}</span></li>`).join("")}</ul></div><div class="from">${sources(f.rows)}</div></figure>`;
   }
   function stepsFig(f) {
     return `<figure class="fig steps" data-fig data-steps>${caption(f)}<ol class="flow">${f.rows.map((r, i) =>
