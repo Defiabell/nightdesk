@@ -113,6 +113,23 @@ class Line(LineCase):
         self.assertIn("> 要点 1 条，1 条的出处核对过。", text.split("## 答案")[0], "how far to trust it comes before the answer")
         self.assertEqual([(e["total"], e["supported"]) for e in self.events("cards")], [(2, 2), (3, 3)])
 
+    def test_chart_keeps_only_the_numbers_a_checked_card_holds(self):
+        task, done = self.run_task("调研一个问题 [chart]")
+        self.assertEqual([e["score"] for e in self.events("score")], [70, 95], "a chart with made-up rows is not a chart well drawn")
+        revise = [c for c in self.calls() if c["role"] == "writer"][1]["prompt"]
+        self.assertIn("77 这个数没有出现在 c1 里", revise, "the writer is told which number has no source")
+        with open(os.path.join(self.cfg.out, done["file"]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("**甲比乙高**〔柱｜%〕", text)
+        self.assertIn("| 甲 | 42 | [c1](https://example.com/a) |", text)
+        self.assertIn("| 乙 | 1,300 | [c2](https://example.com/b) |", text)
+        drawn = text.split("## 图表")[1].split("## 要点")[0]
+        self.assertNotIn("丙", drawn, "a number that is in no card is not drawn")
+        self.assertNotIn("丁", drawn, "neither is a number with no source at all")
+        self.assertIn("- 图表：图「甲比乙高」的「丙」：77 这个数没有出现在 c1 里", text, "and the reader is told what was left out")
+        self.assertIn("| 1 | 先查 | 看资料 |", text)
+        self.assertIn("- c2 乙有 1,300 人", text, "a card only a chart cites is still listed with its sentence")
+
     def test_card_the_page_does_not_support_never_reaches_the_writer(self):
         task, done = self.run_task("调研一个问题 [unbacked]")
         writer = [c for c in self.calls() if c["role"] == "writer"]
@@ -236,7 +253,7 @@ class Grade(LineCase):
         return pipeline.Pipeline.grade(g, draft or self.DRAFT, kind, list(criteria), self.CARDS)
 
     def test_score_is_worked_out_from_yes_and_no_answers(self):
-        yes = {"criteria_met": [{"met": True}, {"met": True}], "clarity": {"answer_first": True, "no_filler": True},
+        yes = {"criteria_met": [{"met": True}, {"met": True}], "clarity": {"answer_first": True, "no_filler": True, "shown": True},
                "points": [{"n": n, "backed": True} for n in (1, 2, 3, 4)]}
         score, parts, issues, gaps, met, points = self.grade(yes)
         self.assertEqual(points, [True, True, False, False], "no card number, or a card that was never confirmed, is not evidence")
@@ -248,6 +265,20 @@ class Grade(LineCase):
         self.assertEqual(parts["evidence"], 8, "a card that exists but says something else is not evidence either")
         self.assertEqual(issues[0]["problem"], "卡片说的是去年")
         self.assertEqual(self.grade(yes, kind="both")[1]["evidence"], 15, "with local files in play a point may rest on a file path")
+
+    def test_chart_with_a_number_no_card_holds_costs_the_figure_points(self):
+        yes = {"criteria_met": [{"met": True}, {"met": True}], "clarity": {"answer_first": True, "no_filler": True, "shown": True},
+               "points": [{"n": 1, "backed": True}]}
+        cards = [{"id": "c1", "claim": "甲占 42%", "quote": "A is 42%"}]
+        doc = "# 题\n\n## 答案\n是。\n\n## 图表\n图：甲高\n类型：柱\n- 甲｜42｜[c1]\n- 乙｜{n}｜[c1]\n\n## 要点\n- 甲 [c1]\n\n## 附录\n无\n"
+        grade = lambda n: pipeline.Pipeline.grade(yes, doc.format(n=n), "research", ["一", "二"], cards)  # noqa: E731
+        self.assertEqual(grade(42)[1]["clarity"], 20)
+        score, parts, issues, *_ = grade(43)
+        self.assertEqual(parts["clarity"], 15, "the judge liked the chart; the number in it is still not in the card")
+        self.assertEqual(issues[0]["where"], "图表")
+        self.assertIn("43", issues[0]["problem"])
+        del yes["clarity"]["shown"]
+        self.assertEqual(grade(42)[1]["clarity"], 15, "a judge that says nothing about figures has not said yes")
 
     def test_malformed_judge_reply_cannot_crash_or_inflate_the_score(self):
         score, parts, issues, gaps, met, points = self.grade(

@@ -1,6 +1,6 @@
 import unittest
 
-from nightdesk.text import answer_of, main_part, parse_cards, parse_json, points_of, seal, visible_len
+from nightdesk.text import answer_of, figures, main_part, parse_cards, parse_json, points_of, redraw, seal, visible_len
 
 DOC = """# 标题
 
@@ -116,3 +116,84 @@ class Seal(unittest.TestCase):
                                      "[example.com](https://example.com/a_%282025%29) 2026-01-02\n"))
         self.assertNotIn("## 证据卡", seal("## 要点\n- 甲\n", self.cards))
 
+FIG = """# 题
+
+## 答案
+晚上发。
+
+## 图表
+图：晚上八点互动最高
+类型：柱
+单位：%
+- 早上七点｜4.2｜[c1]
+- **晚上八点** | 6.8% | [c2]
+- 中午｜5｜[c1]
+- 半夜｜约三成｜[c1]
+- 周末｜9｜[c7]
+- 假期｜2
+
+图：发帖三步
+类型：步骤
+- 选题｜看昨天的数据
+- 写稿
+- 定时发出
+
+图：只有一行
+类型：占比
+- 甲｜4.2｜[c1]
+
+图：不认识的类型
+类型：雷达
+- 甲｜4.2｜[c1]
+
+## 要点
+- 一 [c1]
+
+## 附录
+无
+"""
+CARDS = [{"id": "c1", "claim": "早上七点互动率 4.2%", "quote": "7am engagement was 4.2%", "url": "https://example.com/a", "date": "",
+          "verdict": "supported"},
+         {"id": "c2", "claim": "晚上八点最高", "quote": "peaks at 6.8% around 8pm", "url": "https://example.com/b", "date": "",
+          "verdict": "supported"}]
+
+
+class Figures(unittest.TestCase):
+    def test_chart_number_must_be_written_in_the_card_it_cites(self):
+        figs, dropped = figures(FIG, CARDS, "research")
+        self.assertEqual([(f["title"], f["type"], f["unit"]) for f in figs], [("晚上八点互动最高", "bar", "%"), ("发帖三步", "steps", "")])
+        self.assertEqual([(r["label"], r["value"], r["refs"]) for r in figs[0]["rows"]],
+                         [("早上七点", "4.2", ["c1"]), ("**晚上八点**", "6.8", ["c2"])])
+        why = "\n".join(dropped)
+        for part in ("「中午」：5 这个数没有出现在 c1 里", "「半夜」：数值「约三成」不是一个数字", "「周末」：c7 不是核对通过的证据卡",
+                     "「假期」：没标证据卡号", "图「只有一行」能画的不到两行", "图「不认识的类型」缺标题或类型"):
+            self.assertIn(part, why)
+
+    def test_numbers_from_local_files_are_taken_as_written(self):
+        figs, dropped = figures(FIG, CARDS, "both")
+        self.assertIn("假期", [r["label"] for r in figs[0]["rows"]], "a row that rests on a local file has no card to match")
+        self.assertNotIn("中午", [r["label"] for r in figs[0]["rows"]], "one that names a card is still held to it")
+
+    def test_steps_keep_their_order_and_need_no_numbers(self):
+        steps = figures(FIG, CARDS, "research")[0][1]
+        self.assertEqual(steps["rows"], [{"label": "选题", "note": "看昨天的数据"}, {"label": "写稿", "note": ""}, {"label": "定时发出", "note": ""}])
+
+    def test_figures_do_not_count_toward_the_length_limit(self):
+        self.assertEqual(visible_len(FIG), len("题答案晚上发。要点一"))
+
+    def test_only_what_passed_is_written_out_and_any_viewer_can_show_it(self):
+        md = redraw(FIG, figures(FIG, CARDS, "research")[0])
+        self.assertIn("**晚上八点互动最高**〔柱｜%〕\n\n| 项 | 数值 | 出处 |\n| --- | --- | --- |\n| 早上七点 | 4.2 | [c1] |", md)
+        self.assertIn("**发帖三步**〔步骤〕\n\n| 步 | 做什么 | 说明 |\n| --- | --- | --- |\n| 1 | 选题 | 看昨天的数据 |", md)
+        self.assertNotIn("中午", md)
+        self.assertNotIn("类型：", md)
+        self.assertIn("\n## 要点\n- 一 [c1]", md, "the sections after the figures are left alone")
+        sealed = seal(md, CARDS)
+        self.assertIn("| **晚上八点** | 6.8 | [c2](https://example.com/b) |", sealed)
+        self.assertIn("- c2 晚上八点最高", sealed)
+
+    def test_draft_with_nothing_drawable_loses_the_section(self):
+        md = redraw(FIG, [])
+        self.assertNotIn("图表", md)
+        self.assertIn("## 答案\n晚上发。\n\n## 要点", md)
+        self.assertEqual(redraw("# 题\n\n## 答案\n是\n", []), "# 题\n\n## 答案\n是\n")

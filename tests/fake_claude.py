@@ -11,6 +11,8 @@ What it does is steered by markers in the task text:
   [nolink]   writer cites no card and writes its own link instead
   [wordy]    judge's only complaint about the first draft is how it reads, though it still asks for more facts
   [picky]    judge passes the revision and still has a note on it
+  [chart]    scout's cards carry numbers; writer draws a chart with two rows the cards bear out, one number that is
+             in no card and one row with no source, plus a list of steps
   [long]     writer overruns the length limit, and still does when asked to trim
   [longonce] writer overruns the length limit until it is asked to trim
   [badjson]  judge answers with prose until it is told off
@@ -54,12 +56,29 @@ DOC = """# 测试标题
 
 ## 答案
 {answer}
-
+{figure}
 ## 要点
 - 第一条结论 {cite}
 
 ## 附录
 {appendix}
+"""
+
+
+FIGURE = """
+## 图表
+图：甲比乙高
+类型：柱
+单位：%
+- 甲｜42｜[c1]
+- 乙 | 1,300 | [c2]
+- 丙｜77｜[c1]
+- 丁｜5
+
+图：三步做完
+类型：步骤
+1. 先查｜看资料
+2. 再写
 """
 
 
@@ -96,6 +115,9 @@ def main():
         out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {"query": "测试查询"}}]}})
         if "只补查" in prompt:
             return result("论断：补查到的资料\n网址：https://example.com/more\n日期：2026-01-02\n原文：more facts here")
+        if "[chart]" in prompt:
+            return result("论断：甲占 42%\n网址：https://example.com/a\n日期：2026-01-01\n原文：A is 42% of the total\n\n"
+                          "论断：乙有 1,300 人\n网址：https://example.com/b\n日期：\n原文：B has 1,300 people")
         return result("查到这些：\n\n论断：事实一" + "".join(m for m in ("[unbacked]", "[skipped]") if m in prompt)
                       + "\n网址：https://example.com/a\n日期：2026-01-01\n原文：「fact one, \"verbatim\"」\n\n"
                       "论断：事实二\n网址：https://example.com/b\n日期：\n原文：fact two\n\n没查到：一件没查到的事")
@@ -117,7 +139,8 @@ def main():
             answer += "很长" * 300
         revisions = prompt.count("〔改〕") + 1 if "<上一版>" in prompt else 0  # lets the judge see how often it was revised
         cite = "[出处](https://elsewhere.example/x?q=secret)" if "[nolink]" in prompt else "[c1]" if "<证据卡>" in prompt or "[c1]" in prompt else "notes.md"
-        return result(DOC.format(answer=answer, cite=cite, appendix="依据写在这里。" * 80 + "〔改〕" * revisions))
+        figure = FIGURE if "[chart]" in prompt else ""
+        return result(DOC.format(answer=answer, cite=cite, figure=figure, appendix="依据写在这里。" * 80 + "〔改〕" * revisions))
 
     # judge
     if "[badjson]" in prompt and "不是合法 JSON" not in prompt:
@@ -132,7 +155,8 @@ def main():
     return result(json.dumps({
         "criteria_met": [{"item": "回答了问题", "met": True, "note": "见答案"}, {"item": "有出处", "met": good or wordy, "note": ""}],
         "points": [{"n": 1, "backed": not climbing, "note": "" if not climbing else "出处说的是另一件事"}],
-        "clarity": {"answer_first": not wordy and (not climbing or revisions >= 1), "no_filler": not wordy and (not climbing or revisions >= 2)},
+        "clarity": {"answer_first": not wordy and (not climbing or revisions >= 1), "no_filler": not wordy and (not climbing or revisions >= 2),
+                    "shown": not wordy and (not climbing or revisions >= 2)},
         "issues": issues, "gaps": [] if good else ["缺一手数据"]}, ensure_ascii=False))
 
 

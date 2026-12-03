@@ -42,7 +42,7 @@ import threading
 import time
 
 from . import prompts as P
-from .text import CARD_REF, answer_of, parse_cards, parse_json, points_of, seal, visible_len
+from .text import CARD_REF, answer_of, figures, parse_cards, parse_json, points_of, redraw, seal, visible_len
 
 WEB = "WebSearch,WebFetch"
 FETCH = "WebFetch"
@@ -395,7 +395,7 @@ class Pipeline:
             best = s["best"]
             passed = best["score"] >= self.cfg.passing
             rel = self.write(task, text, title, best["draft"], s["history"], s["cost"], best["issues"], passed, why,
-                             s.get("cards") if web else None, best["points"])
+                             s.get("cards") if web else None, best["points"], kind)
             if self.finish(task, title, "passed" if passed else "below", s["cost"], score=best["score"], file=rel,
                            answer=answer_of(best["draft"]), reason=why):
                 self.forget(task)
@@ -441,8 +441,9 @@ class Pipeline:
         """Turn the judge's yes-and-no answers into a score. Nothing in the reply is trusted to be well-formed.
 
         criteria 50: the share of checklist items met. evidence 30: the share of key points that rest on a
-        source, which for anything from the web means a card the checker confirmed. clarity 20: two questions,
-        and nothing at all for a draft that is over the length limit.
+        source, which for anything from the web means a card the checker confirmed. clarity 20: answer first
+        (10), no filler (5), shown as a figure where there was something to show (5), and nothing at all for a
+        draft that is over the length limit.
         """
         def rows(key):
             return [x for x in g.get(key) or [] if isinstance(x, dict)] if isinstance(g.get(key), list) else []
@@ -469,10 +470,13 @@ class Pipeline:
             if problem:
                 issues.append({"where": f"要点第 {i} 条", "problem": problem,
                                "fix": "换成出处实际支持的说法；撑不住就删掉，或挪到「没确认的」并写明没确认什么"})
+        _, undrawn = figures(draft, cards, kind)  # a chart row that fails the number check is cut before it is published
+        issues += [{"where": "图表", "problem": x, "fix": "数值照抄出处里原样出现的数字并标上出处；对不上就删掉这一行"} for x in undrawn[:3]]
         clarity = g.get("clarity") if isinstance(g.get("clarity"), dict) else {}
         parts = {"criteria": int(50 * sum(m["met"] for m in met) / len(met) + 0.5) if met else 0,
                  "evidence": int(30 * sum(points) / len(points) + 0.5) if points else 0,
-                 "clarity": 10 * (clarity.get("answer_first") is True) + 10 * (clarity.get("no_filler") is True)}
+                 "clarity": 10 * (clarity.get("answer_first") is True) + 5 * (clarity.get("no_filler") is True)
+                 + 5 * (clarity.get("shown") is True and not undrawn)}
         issues += [{"where": str(x.get("where") or ""), "problem": str(x.get("problem") or ""), "fix": str(x.get("fix") or "")}
                    for x in rows("issues")[:6]]
         length = visible_len(draft)
@@ -482,7 +486,9 @@ class Pipeline:
         gaps = [str(x) for x in g.get("gaps") or []][:5] if kind != "draft" and isinstance(g.get("gaps"), list) else []
         return sum(parts.values()), parts, issues[:10], gaps, met, points
 
-    def write(self, task, text, title, body, history, cost, issues, passed, why="", cards=None, points=()):
+    def write(self, task, text, title, body, history, cost, issues, passed, why="", cards=None, points=(), kind="research"):
+        held = [c for c in cards or [] if c.get("verdict") == "supported"]
+        body = redraw(body, figures(body, held, kind)[0])
         if cards is not None:
             body = seal(body, cards)
         if points:  # how far to trust it, before anything else: more use to a reader than the score

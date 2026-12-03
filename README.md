@@ -17,11 +17,13 @@ Nightdesk runs each task through a line of headless [Claude Code](https://docs.c
 
 ## What you get
 
-Every task ends as one Markdown file with a fixed shape: an answer in one to three sentences, at most five key points, next steps, what could not be confirmed, and an appendix with the evidence. The part before the appendix is capped at 350 characters. A draft that runs over scores zero on readability, whatever the judge thought of it.
+Every task ends as one Markdown file with a fixed shape: an answer in one to three sentences, up to two figures, at most five key points, next steps, what could not be confirmed, and an appendix with the evidence. The part before the appendix is capped at 350 characters. A draft that runs over scores zero on readability, whatever the judge thought of it.
 
 For research, each key point links to its source, and the file ends with the cards it cited: the claim, and the sentence from the page that backs it. A line under the title says how many key points rest on a checked source, so you know how much re-checking is left for you before you read anything else.
 
-![A finished deliverable in the reading view](docs/reading.png)
+Where the answer rests on numbers that can be compared, or is a sequence of actions, the writer puts it in a figure: bars, a line, shares of a whole, or steps. The reading view draws them and plays them in; the file itself keeps them as plain tables, so it reads fine anywhere. A number in a chart has to appear, as written, in the card it cites. This is checked by string matching in code, and a row that fails is cut before the file is written.
+
+![A finished deliverable in the reading view: score ring, charts and steps play in](docs/reading.gif)
 
 When the queue empties, Nightdesk writes a brief that lists every task with its answer, so most of the time you do not open the files at all.
 
@@ -89,8 +91,8 @@ flowchart LR
 1. **Guard** reads the task and answers three things: can this be done by reading and writing a document only, is it research or local drafting or both, and what two to four checks would tell a finished answer from an unfinished one.
 2. **Scout** searches and reads the web and returns evidence cards. A card is one claim, the address of the page, its date, and one sentence quoted from the page. Something seen only in a search snippet does not get a card. Skipped for tasks that only need local files.
 3. **Checker** opens the page behind every card and answers one question per card: does the page say this. Cards that fail are dropped, cards it could not open are passed on as unconfirmed. It has its own station on the console, where each card flips to pass, fail, or unconfirmed.
-4. **Writer** produces the deliverable from the cards that passed and cites them by number, or works from files in the workspace for local tasks. A draft over the length limit goes straight back to be trimmed, before the judge is paid to point it out.
-5. **Judge** answers yes or no per item, and the score out of 100 is worked out from those answers: the share of checklist items met (50), the share of key points that rest on a source (30), and two readability questions (20). For anything from the web, "rests on a source" means the point cites a card the checker confirmed and the judge agrees the card says it. The judge also lists what is wrong and what facts are still missing.
+4. **Writer** produces the deliverable from the cards that passed and cites them by number, or works from files in the workspace for local tasks. A draft over the length limit goes straight back to be trimmed, before the judge is paid to point it out. Figures do not count toward the limit.
+5. **Judge** answers yes or no per item, and the score out of 100 is worked out from those answers: the share of checklist items met (50), the share of key points that rest on a source (30), and three readability questions (20): does it answer first (10), is it free of filler (5), and is what could be drawn shown as a figure (5). A chart with a number no card holds loses that last five, whatever the judge said. For anything from the web, "rests on a source" means the point cites a card the checker confirmed and the judge agrees the card says it. The judge also lists what is wrong and what facts are still missing.
 6. Below the pass line, the notes go back to the writer, and missing facts go back to the scout when the shortfall was in the checklist or the evidence rather than in how the draft reads. A point its source does not support is rewritten to what the source says, removed, or moved to the unconfirmed section. After three rounds, or as soon as the score stops rising, the best draft ships anyway, marked as needing your review, with the unresolved notes at the bottom. A draft that passes with notes against it lists them too.
 
 Why cards instead of notes: Claude Code's web fetch hands the calling model a summary of the page, not the page. Notes written from a summary, turned into a draft, then compared with a different summary of the same page will rarely match exactly. A quoted sentence survives all three steps.

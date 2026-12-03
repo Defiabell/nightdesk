@@ -4,6 +4,10 @@ import re
 
 CARD_REF = re.compile(r"\[(c\d+)\]")
 MAX_CARDS = 20
+FIG_KINDS = {"柱": "bar", "线": "line", "占比": "share", "步骤": "steps"}
+FIG_NAMES = {v: k for k, v in FIG_KINDS.items()}
+MAX_FIGS = 2
+NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 LINK = re.compile(r"!?\[([^\]]*)\]\(\s*<?([^)\s>]*)>?[^)]*\)|https?://[^\s<>\"'）」】]+")
 
 
@@ -15,7 +19,8 @@ def main_part(md):
 
 def visible_len(md):
     """Characters a reader actually sees before the appendix; link targets, card numbers and markup don't count."""
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", main_part(md))
+    text = re.sub(r"^##\s*图表\s*\n.*?(?=^##\s|\Z)", "", main_part(md), flags=re.M | re.S)  # a figure is looked at, not read
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = CARD_REF.sub("", text)
     text = re.sub(r"https?://\S+|^#+\s*|[*`>|\-]|\s", "", text, flags=re.M)
     return len(text)
@@ -78,6 +83,100 @@ def parse_cards(text, start=0):
         c["id"] = f"c{i}"
         c["url"] = c["url"].replace("(", "%28").replace(")", "%29")  # the address ends up inside a Markdown link
     return good, missing[:6]
+
+
+def numbers(text):
+    """Every number written out in a piece of text, thousands separators removed."""
+    found = set()
+    for m in NUMBER.findall(text):
+        try:
+            found.add(float(m.replace(",", "")))
+        except ValueError:
+            pass
+    return found
+
+
+def figures(md, cards, kind):
+    """The figures a draft asks for under 图表 that can be drawn, and a reason for each thing that cannot.
+
+    A chart is the most convincing thing on the page, so its numbers get the strictest rule in the pipeline:
+    a number taken from the web has to appear, as written, in a card the checker confirmed. This is string
+    matching, not judgement, and it is why the writer is told to copy numbers rather than convert them.
+    """
+    by_id = {c["id"]: c for c in cards}
+    figs, dropped, cur = [], [], None
+    for line in section(md, "图表").splitlines():
+        m = re.match(r"\s*\**(图|类型|单位)\**\s*[：:]\s*(.*)", line)
+        if m:
+            key, val = m.group(1), m.group(2).strip().strip("*").strip()
+            if key == "图":
+                cur = {"title": val[:40], "type": "", "unit": "", "raw": []}
+                figs.append(cur)
+            elif cur is not None and key == "类型":
+                cur["type"] = FIG_KINDS.get(val.strip("「」"), "")
+            elif cur is not None:
+                cur["unit"] = val[:8]
+            continue
+        m = re.match(r"\s*(?:[-*+]|\d+[.、)])\s+(.+)$", line)
+        if m and cur is not None:
+            cur["raw"].append([c.strip() for c in re.split(r"[|｜]", m.group(1))])
+    kept = []
+    for fig in figs:
+        name, rows = fig["title"] or "没有标题的图", []
+        if not fig["title"] or not fig["type"]:
+            dropped.append(f"图「{name}」缺标题或类型，类型只能是 {'、'.join(FIG_KINDS)}")
+            continue
+        for cells in fig.pop("raw"):
+            label = cells[0][:40]
+            if not label:
+                continue
+            if fig["type"] == "steps":
+                rows.append({"label": label, "note": " ".join(cells[1:])[:80]})
+                continue
+            value, src = cells[1] if len(cells) > 1 else "", " ".join(cells[2:])
+            m = re.fullmatch(r"(-?)\s*[$¥€£]?\s*(" + NUMBER.pattern + r")\s*%?", value)
+            if not m:
+                dropped.append(f"图「{name}」的「{label}」：数值「{value}」不是一个数字")
+                continue
+            refs, n = CARD_REF.findall(src), float(m.group(2).replace(",", ""))
+            if kind == "research" and not refs:
+                dropped.append(f"图「{name}」的「{label}」：没标证据卡号")
+                continue
+            bad = [r for r in refs if r not in by_id]
+            if bad:
+                dropped.append(f"图「{name}」的「{label}」：{'、'.join(bad)} 不是核对通过的证据卡")
+                continue
+            if refs and not any(n in numbers(by_id[r]["claim"] + " " + by_id[r]["quote"]) for r in refs):
+                dropped.append(f"图「{name}」的「{label}」：{m.group(2)} 这个数没有出现在 {'、'.join(refs)} 里")
+                continue
+            rows.append({"label": label, "value": m.group(1) + m.group(2), "src": CARD_REF.sub("", src).strip()[:80], "refs": refs})
+        rows = rows[:6 if fig["type"] == "steps" else 8]
+        if len(rows) < 2:
+            dropped.append(f"图「{name}」能画的不到两行，整张不画")
+            continue
+        if len(kept) < MAX_FIGS:
+            kept.append({**fig, "rows": rows})
+    return kept, dropped
+
+
+def redraw(md, figs):
+    """Replace what the writer put under 图表 with the figures that passed, as tables any Markdown viewer shows."""
+    def cell(text):
+        return str(text).replace("|", "／").replace("\n", " ")
+
+    out = []
+    for f in figs:
+        out.append(f"**{cell(f['title'])}**〔{FIG_NAMES[f['type']]}" + (f"｜{cell(f['unit'])}" if f["unit"] else "") + "〕\n")
+        if f["type"] == "steps":
+            out += ["| 步 | 做什么 | 说明 |", "| --- | --- | --- |"]
+            out += [f"| {i} | {cell(r['label'])} | {cell(r['note'])} |" for i, r in enumerate(f["rows"], 1)]
+        else:
+            out += ["| 项 | 数值 | 出处 |", "| --- | --- | --- |"]
+            out += [f"| {cell(r['label'])} | {r['value']} | {' '.join(f'[{x}]' for x in r['refs'])}{' ' if r['refs'] and r['src'] else ''}{cell(r['src'])} |"
+                    for r in f["rows"]]
+        out.append("")
+    body = "## 图表\n\n" + "\n".join(out) + "\n" if figs else ""
+    return re.sub(r"^##\s*图表\s*\n.*?(?=^##\s|\Z)", lambda m: body, md, count=1, flags=re.M | re.S)
 
 
 def host(url):

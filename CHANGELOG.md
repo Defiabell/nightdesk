@@ -20,9 +20,14 @@ All notable changes to this project are documented here. The format follows [Kee
 - The checker has its own station on the console, where the last batch of cards flips to pass, fail, or unconfirmed. The task panel shows the score as a three-part ring.
 - A draft over the length limit is sent back for trimming before it is judged, so no round is spent finding out it was too long.
 
+- Figures in deliverables. The writer can put up to two under a new 图表 section: bars, a line, shares of a whole, or steps. They are written to the file as plain tables and do not count toward the length limit.
+- A number in a chart must appear, as written, in a confirmed card it cites. Rows that fail are cut before the file is written and listed for the writer to fix.
+- The reading view draws figures and plays them in, shows the score, checked key points and checked cards as a strip of marks under the answer, turns key points, next steps and open questions into marked cards, and lists evidence cards in their own fold. Motion is off under `prefers-reduced-motion`.
+
 ### Changed
 
-- The judge answers yes or no per checklist item, per key point, and on two readability questions; the score is computed from those answers. It no longer names its own numbers, and for research it no longer needs web access.
+- Readability is now three questions: answer first (10), no filler (5), shown as a figure where there was something to show (5).
+- The judge answers yes or no per checklist item, per key point, and on the readability questions; the score is computed from those answers. It no longer names its own numbers, and for research it no longer needs web access.
 - Checkpoints written by 0.1.0-era builds are ignored: an interrupted task from before the upgrade starts over.
 - Missing facts go back to the scout only when the checklist or the evidence fell short, not when the draft merely read badly.
 - Notes the judge left on a draft that passed are listed at the end of the deliverable.
