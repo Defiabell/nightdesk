@@ -124,7 +124,7 @@ FIG = """# 题
 ## 图表
 图：晚上八点互动最高
 类型：柱
-单位：%
+单位：%（占当日互动的份额）
 - 早上七点｜4.2｜[c1]
 - **晚上八点** | 6.8% | [c2]
 - 中午｜5｜[c1]
@@ -161,7 +161,7 @@ CARDS = [{"id": "c1", "claim": "早上七点互动率 4.2%", "quote": "7am engag
 class Figures(unittest.TestCase):
     def test_chart_number_must_be_written_in_the_card_it_cites(self):
         figs, dropped = figures(FIG, CARDS, "research")
-        self.assertEqual([(f["title"], f["type"], f["unit"]) for f in figs], [("晚上八点互动最高", "bar", "%"), ("发帖三步", "steps", "")])
+        self.assertEqual([(f["title"], f["type"], f["unit"]) for f in figs], [("晚上八点互动最高", "bar", "%（占当日互动的份额）"), ("发帖三步", "steps", "")])
         self.assertEqual([(r["label"], r["value"], r["refs"]) for r in figs[0]["rows"]],
                          [("早上七点", "4.2", ["c1"]), ("**晚上八点**", "6.8", ["c2"])])
         why = "\n".join(dropped)
@@ -183,7 +183,7 @@ class Figures(unittest.TestCase):
 
     def test_only_what_passed_is_written_out_and_any_viewer_can_show_it(self):
         md = redraw(FIG, figures(FIG, CARDS, "research")[0])
-        self.assertIn("**晚上八点互动最高**〔柱｜%〕\n\n| 项 | 数值 | 出处 |\n| --- | --- | --- |\n| 早上七点 | 4.2 | [c1] |", md)
+        self.assertIn("**晚上八点互动最高**〔柱｜%（占当日互动的份额）〕\n\n| 项 | 数值 | 出处 |\n| --- | --- | --- |\n| 早上七点 | 4.2 | [c1] |", md)
         self.assertIn("**发帖三步**〔步骤〕\n\n| 步 | 做什么 | 说明 |\n| --- | --- | --- |\n| 1 | 选题 | 看昨天的数据 |", md)
         self.assertNotIn("中午", md)
         self.assertNotIn("类型：", md)

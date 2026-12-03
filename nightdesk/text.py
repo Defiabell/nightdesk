@@ -115,7 +115,7 @@ def figures(md, cards, kind):
             elif cur is not None and key == "类型":
                 cur["type"] = FIG_KINDS.get(val.strip("「」"), "")
             elif cur is not None:
-                cur["unit"] = val[:8]
+                cur["unit"] = val[:20]
             continue
         m = re.match(r"\s*(?:[-*+]|\d+[.、)])\s+(.+)$", line)
         if m and cur is not None:
